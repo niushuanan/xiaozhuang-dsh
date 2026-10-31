@@ -196,6 +196,10 @@ VSCode 风格右侧栏 + 底部面板：文件与编辑器、真实终端、Git 
 
 <p align="center"><img src="plugins/trading/assets/workspace.png" alt="整合在小庄 DSH 内的交易研究工作区" width="800"></p>
 
+## Superagent 插件
+
+在现有工作台侧栏打开 **Superagent**，配置 GitHub 或飞书请求来源、授权策略和任务执行。原生插件位于 [`plugins/superagent/`](plugins/superagent/README.md)，复用当前 DSH 服务及模型配置，仅给自身任务设置子进程环境。目标仓库和机器人账号配置完成后才开始接单。
+
 ## 数据、模型与更新
 
 - 仓库和发行包不包含 API Key、登录信息、对话记录或本机 DSH 配置。

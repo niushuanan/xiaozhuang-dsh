@@ -2,7 +2,7 @@
 
 ## 1. 这个项目是干什么的
 
-本仓库是基于 DeepSeek Harness（`dsh`）持续迭代的社区增强 checkout，代码基线已对齐官方最新已发布预览版本 `dsh-v0.2.1-alpha.1`。项目保留上游 Cordis“一切皆插件”的 Agent、会话、工具、模型和 Web 运行主干，并在根目录 `plugins/` 下提供侧边工作台、模型用量、多对话分屏、选中操作、长期记忆、外部智能体、并行 worktree、聊天模式、DeepSeek 对话导入和持续适配等本地生产能力。19 个直接子目录分别拥有一个完整产品插件（含 Ego Browser 0.9.0），其中 16 项面向插件目录展示，`plugin-manager` 提供目录与导出基础设施，`trading` 随整合产品提供交易研究工作区，不另建分发仓库。CLI 只发现物理存在的插件文件夹；删除任意一个文件夹只移除对应能力，删除全部文件夹后官方核心仍可启动。主要本地产品入口是 `dsh web`，默认在 `http://127.0.0.1:3080` 提供浏览器界面。
+本仓库是基于 DeepSeek Harness（`dsh`）持续迭代的社区增强 checkout，代码基线已对齐官方最新已发布预览版本 `dsh-v0.2.1-alpha.1`。项目保留上游 Cordis“一切皆插件”的 Agent、会话、工具、模型和 Web 运行主干，并在根目录 `plugins/` 下提供侧边工作台、模型用量、多对话分屏、选中操作、长期记忆、外部智能体、并行 worktree、聊天模式、DeepSeek 对话导入和持续适配等本地生产能力。20 个直接子目录分别拥有一个完整产品插件（含 Ego Browser 0.9.0），其中 16 项面向插件目录展示，`plugin-manager` 提供目录与导出基础设施，`trading` 随整合产品提供交易研究工作区，不另建分发仓库。CLI 只发现物理存在的插件文件夹；删除任意一个文件夹只移除对应能力，删除全部文件夹后官方核心仍可启动。主要本地产品入口是 `dsh web`，默认在 `http://127.0.0.1:3080` 提供浏览器界面。
 
 ## 2. 代码结构是什么
 
@@ -29,6 +29,7 @@
 - `scripts/product-plugins.ts`、`scripts/verify-product-plugin-removability.ts`：统一构建入口及物理插件删除验证工具；根 `build` 与 `build:official` 均会执行插件构建。
 - `plugins/trading/`：交易工作区及其 44 个自有包；侧栏与原生设置入口、草稿和图表附件、四个可选交易角色、四市场数据与模拟执行；数据位于 `$DSH_HOME/trading`，保留 PolyForm Noncommercial 上游许可。
 - `plugins/*/package.json` 与 `plugins/*/cordis.patch.yml`：每个插件的发现清单与 Cordis 组装入口；`plugins/README.md` 定义删除契约。
+- `plugins/superagent/`：Superagent 原生插件，侧栏提供来源、触发、评估、执行和设置；复用 3080、原模型与 `~/.dsh/state/superagent` 数据目录，专用会话使用独立子进程环境。
 - `plugins/ego-browser/`：以原生文件夹加载的 Ego Browser 0.9.0，保留 32 个浏览器工具和既有 Chrome 配置。
 - `plugins/chat-mode/`、`plugins/conversation-import/`、`plugins/session-modes/`：聊天、历史导入与 Agent 预设；后两者删除时会恢复对应官方上游行。
 - `plugins/better-sidebar/`、`plugins/multi-window/`、`plugins/selection-actions/`、`plugins/product-companion/`：侧边工作台、分屏、划词动作与鲸少女的完整 Host/Client 实现。
@@ -40,6 +41,17 @@
 - `apps/web/src/main.ts`、`packages/client/connection/src/`、`packages/api/gateway/src/`：浏览器应用、认证连接与 Host/Client 流式网关。
 
 ## 4. 最近改了什么
+
+### 2026-11-01 03:08 - Superagent 改为原工作台原生插件并清理独立安装
+
+- 本次任务：按用户纠正，将 Superagent 集成到本机现有 3080 工作台，删除误装的独立环境，仅提交本次插件集成。
+- 改了哪些文件：新增 `plugins/superagent/`（上游原型源码、MIT 许可、面板、来源、执行器、提示词、Skills 与测试）；更新 `apps/cli/package.json`、`pnpm-lock.yaml`、`scripts/verify-product-plugin-removability.ts`、根目录双语 README、`THIRD_PARTY_NOTICES.md` 与本文件。
+- 改了什么：使用本仓 SDK 和目录发现机制加载插件，状态归入 `~/.dsh/state/superagent`，保留原服务与模型；增加插件自有宿主环境桥和作用域 subprocess provider，主会话、执行器与协作助手共用专属 Git/CLI 环境，不再改写宿主 `process.env`。修复预设先于 Runtime 初始化时持有空环境的问题，并把界面与部署文档改为现有工作台入口。
+- 为什么这样改：用户需要在原 DSH 中使用插件；独立 checkout、DSH 安装、数据 home 和端口会割裂工作台。共享宿主中原型的全局环境修改还会影响普通会话，因此把环境限定在插件自己的命令执行路径。
+- 影响了哪些模块：新增 Superagent 侧栏面板、来源/授权设置、工单执行及三个专用角色；第 1、3 节同步插件数量和入口。主仓核心版本继续保持 `0.2.1-alpha.1`。既有 Bash、Token 和 Trading 删除修改保留为独立未提交内容。
+- 清理：删除外层 `dsh-superagent-prototype/`、`~/.local/share/dsh-superagent-runtime`、`~/.dsh-superagent`、独立启动器与桌面 command、旧安装截图及专用临时配置；停止独立 3082 服务并卸载当次为它安装且无其他依赖的 tmux。保留原 `~/.dsh` 与新插件状态。
+- 验证：插件类型检查、构建和适配文件 lint 通过；4 个定向文件 111 项测试通过，初始化顺序回归先复现失败再通过。真实 3080 页面打开概览与设置，历史会话可读；专用模式 Bash 返回 `SUPERAGENT_GIT_ENV_OK`、`SUPERAGENT_PATH_OK`，普通模式回归返回 `NORMAL_GIT_ENV_OK`、`NORMAL_PATH_OK`。物理移走本插件目录后 Web 配置仍可组合且无 Superagent 行，随后恢复；3080 正常监听，3082 无监听。截图位于外层 `dsh-superagent-plugin-3080.png`。
+- 未配置范围：尚未指定业务 GitHub 仓库与专用机器人账号，插件明确显示待配置，执行器保持暂停；未发送 GitHub/飞书业务消息，未宣称自动接单业务链路已验收。提交后沿用原 post-commit 钩子重启 3080，不 push。
 
 ### 2026-10-30 10:22 - 恢复今日预测中的昨天对比
 

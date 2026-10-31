@@ -196,6 +196,10 @@ The trading code derives from [dsh-trading](https://github.com/zhu1090093659/dsh
 
 <p align="center"><img src="plugins/trading/assets/workspace.png" alt="Trading research workspace integrated into Xiaozhuang DSH" width="800"></p>
 
+## Superagent plugin
+
+Open **Superagent** in the existing workbench sidebar to configure GitHub or Feishu request sources, authorization, and task execution. The native plugin lives in [`plugins/superagent/`](plugins/superagent/README.md), shares the current DSH server and model configuration, and uses a scoped worker environment without changing ordinary sessions. It waits for a target repository and agent account before accepting work.
+
 ## Data, models, and updates
 
 - The repository and release bundle contain no API keys, login data, conversation records, or local DSH profile state.

@@ -34,6 +34,7 @@ const expectedIds = [
   'selection-actions',
   'session-modes',
   'skill-manager',
+  'superagent',
   'teamwork',
   'token-overview',
   'trading',
@@ -114,7 +115,7 @@ async function withFoldersMoved<T>(
   }
 }
 
-/** Run the 19 single-folder cases and the zero-plugin case. */
+/** Run each single-folder case and the zero-plugin case. */
 export async function verifyProductPluginRemovability(): Promise<void> {
   const initial = await discoverProductPluginBundles(pluginsRoot)
   sameIds(initial.map(bundle => bundle.id), expectedIds, 'initial product plugin set')
