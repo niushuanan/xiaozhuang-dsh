@@ -100,6 +100,7 @@ export const PLUGINS: readonly CatalogPlugin[] = [
   { id: 'session-modes', category: 'conversation', name: 'Agent 预设', description: '无需新建对话，随时切换标准、创造与 PTC 等模式。', meta: '从下一轮生效 · 当前任务不中断', icon: IconAgentPresetOutlineRegular },
   { id: 'model-usage', category: 'insights', name: '模型用量', description: '集中查看 DeepSeek、KIMI、GLM 与 GPT 的当前额度。', meta: '每 5 分钟更新', icon: IconDataOutlineRegular },
   { id: 'runtime-pulse', category: 'insights', name: '会话运行详情', description: '重新组织输入框下方的会话运行数据；点击查看完整耗时与 Token 明细。', meta: '窄屏自适应 · 点击展开', icon: SessionPulseIcon },
+  { id: 'memory-board', category: 'insights', name: '内存看板', description: '用应用原生图标与方块大小查看 Mac 内存占用，点选即可退出应用。', meta: '实时内存 · 快速退出', icon: IconGaugeOutlineRegular },
   { id: 'token-overview', category: 'insights', name: 'Token 总览', description: '统一查看整台电脑的 AI 处理量、缓存、调用与预估成本。', meta: '每 10 分钟更新', icon: IconGaugeOutlineRegular },
 ]
 

@@ -24,6 +24,7 @@ const expectedIds = [
   'conversation-import',
   'ego-browser',
   'fluent-output',
+  'memory-board',
   'memory-system',
   'model-usage',
   'multi-window',

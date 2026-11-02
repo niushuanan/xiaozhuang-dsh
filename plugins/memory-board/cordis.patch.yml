@@ -1,0 +1,3 @@
+- insert:
+    - id: memory-board
+      name: ./lib/index.js

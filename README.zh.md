@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-本地源码整合基于 DeepSeek Harness **0.2.1-alpha.1**，包含 19 个原生插件目录及本地适配的 Ego Browser。全部插件使用 [dsh-plugin-upgrade-skill](https://github.com/oh-my-dsh/dsh-plugin-upgrade-skill/) 完成迁移。下方已发布的 Xiaozhuang v0.4.2 下载仍是上一版发行包。当前源码升级保留 Harness Home、模型凭据、设置和历史会话文件。
+本地源码整合基于 DeepSeek Harness **0.2.1-alpha.1**，包含 20 个原生插件目录及本地适配的 Ego Browser。全部插件使用 [dsh-plugin-upgrade-skill](https://github.com/oh-my-dsh/dsh-plugin-upgrade-skill/) 完成迁移。下方已发布的 Xiaozhuang v0.4.2 下载仍是上一版发行包。当前源码升级保留 Harness Home、模型凭据、设置和历史会话文件。
 
 **用原生插件，把 DeepSeek Harness 变成更适合日常工作与聊天的本地 AI 工作台。**
 
@@ -80,7 +80,7 @@ pnpm dsh web
 
 直接在输入框粘贴、拖入或上传图片。DeepSeek V4.1 等支持图片的模型直接接收原始附件，无需读图插件。修改内置 DeepSeek 模型的显示名称会保留默认输入能力；显式设置的输入类型仍优先。
 
-## 16 个原生插件
+## 17 个原生插件
 
 在 **设置 → 小庄的插件** 中搜索、启停或选择导出。导出的 ZIP 包含源码、清单、哈希和 AI 安装说明。
 
@@ -195,6 +195,10 @@ VSCode 风格右侧栏 + 底部面板：文件与编辑器、真实终端、Git 
 交易代码来自 [dsh-trading](https://github.com/zhu1090093659/dsh-trading)，保留 **PolyForm Noncommercial 1.0.0** 许可证。详见[来源与整合范围](plugins/trading/UPSTREAM.md)。交易组件不适用本仓库的 MIT 许可，商业使用需要先获得上游作者书面授权。
 
 <p align="center"><img src="plugins/trading/assets/workspace.png" alt="整合在小庄 DSH 内的交易研究工作区" width="800"></p>
+
+#### 17 · Mac 内存看板
+
+在侧栏打开 **内存看板**，用应用原生 Logo、主题色和方块面积查看占用，点选即可退出应用。整机内存、可回收缓存与系统压力单独读取；应用数值包含压缩和磁盘交换。关闭看板即停止采集。详见[插件说明](plugins/memory-board/README.md)。
 
 ## Superagent 插件
 

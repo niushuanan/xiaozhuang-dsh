@@ -1,0 +1,16 @@
+{
+  "name": "@deepseek-ai/dsh-memory-board",
+  "version": "1.0.0",
+  "description": "A minimal live macOS memory map with native application icons and quick quit.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": { ".": "./lib/index.js", "./client": "./lib/client.js", "./package.json": "./package.json" },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": { "platform": "web", "inject": ["@deepseek-ai/dsh-client-locale", "@deepseek-ai/dsh-client-ui-layout", "@deepseek-ai/dsh-client-ui-sidebar", "@deepseek-ai/dsh-client-ui-renderer"] }
+  },
+  "scripts": { "bundle": "node scripts/build.mjs", "test": "node --test test/*.test.mjs" },
+  "engines": { "dsh": "^0.2.1-0", "node": "^22.19.0 || >=24.0.0" }
+}

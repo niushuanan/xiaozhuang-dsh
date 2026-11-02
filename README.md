@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-This local source integration uses DeepSeek Harness **0.2.1-alpha.1** and 19 native plugin folders, including the locally adapted Ego Browser. All plugins are migrated with [dsh-plugin-upgrade-skill](https://github.com/oh-my-dsh/dsh-plugin-upgrade-skill/). Published Xiaozhuang v0.4.2 downloads below remain the previous distribution. Upgrading this checkout preserves Harness Home, model credentials, settings and historical session generations.
+This local source integration uses DeepSeek Harness **0.2.1-alpha.1** and 20 native plugin folders, including the locally adapted Ego Browser. All plugins are migrated with [dsh-plugin-upgrade-skill](https://github.com/oh-my-dsh/dsh-plugin-upgrade-skill/). Published Xiaozhuang v0.4.2 downloads below remain the previous distribution. Upgrading this checkout preserves Harness Home, model credentials, settings and historical session generations.
 
 **Native plugins that turn DeepSeek Harness into a practical local workspace for both agent work and everyday chat.**
 
@@ -80,7 +80,7 @@ Requires Node.js `^22.19.0` or `>=24.0.0` and pnpm `11.7.0`. The Web UI opens at
 
 Paste, drag, or upload images directly in the composer. DeepSeek V4.1 and other image-capable models receive the original attachments without a vision plugin. Renaming a built-in DeepSeek model preserves its default input capabilities; an explicit input-type setting still takes precedence.
 
-## 16 native plugins
+## 17 native plugins
 
 Open **Settings → Xiaozhuang Plugins** to search, switch, or export them. Exported ZIP files include source, a manifest, hashes, and AI installation instructions—not credentials, conversations, settings, dependencies, or caches.
 
@@ -195,6 +195,10 @@ Trading ships in the integrated source build under [`plugins/trading/`](plugins/
 The trading code derives from [dsh-trading](https://github.com/zhu1090093659/dsh-trading) and retains its **PolyForm Noncommercial 1.0.0** license. See [provenance and integration scope](plugins/trading/UPSTREAM.md). The trading component is not covered by the repository's MIT license; commercial use requires the upstream author's written permission.
 
 <p align="center"><img src="plugins/trading/assets/workspace.png" alt="Trading research workspace integrated into Xiaozhuang DSH" width="800"></p>
+
+#### 17 · Mac memory board
+
+Open **Memory** in the sidebar for a live map of application memory, using each installed app's original icon and theme color. Select a block to quit the app. Physical RAM, reclaimable cache, and kernel memory pressure are measured separately from application footprints, which include compressed and swapped memory. Closing the panel stops collection. See the [plugin reference](plugins/memory-board/README.md).
 
 ## Superagent plugin
 

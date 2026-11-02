@@ -47,6 +47,7 @@ export const PLUGIN_ROWS = Object.freeze({
   'adaptive-update': ['ui-adaptive-update'],
   'model-usage': ['ui-provider-quota'],
   'runtime-pulse': ['runtime-pulse'],
+  'memory-board': ['memory-board'],
   'skill-manager': ['ui-skill-manager'],
   'token-overview': ['token-overview'],
   'fluent-output': ['fluent-output'],
@@ -131,6 +132,11 @@ export const PLUGIN_EXPORT_CATALOG: PluginExportCatalog = Object.freeze({
     id: 'runtime-pulse', name: '会话运行详情',
     rows: [{ id: 'runtime-pulse', name: './lib/index.js' }],
     sources: [{ kind: 'product', path: 'plugins/runtime-pulse' }],
+  },
+  'memory-board': {
+    id: 'memory-board', name: '内存看板',
+    rows: [{ id: 'memory-board', name: './lib/index.js' }],
+    sources: [{ kind: 'product', path: 'plugins/memory-board' }],
   },
   'skill-manager': {
     id: 'skill-manager', name: 'Skill 管理',
