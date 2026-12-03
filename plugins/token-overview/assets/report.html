@@ -1493,6 +1493,21 @@ var TokenGrowth = (() => {
       const max = Math.max(1, ...rows.map((row) => row.totals.processedTokens));
       const html = rows.map((row) => `<div class="client-row"><div class="client-name">${escapeHtml(clientName(row.client))}</div><div class="client-track"><div class="client-fill" style="width:${Math.max(0.7, row.totals.processedTokens / max * 100)}%;background:${CLIENT_COLORS[row.client] || COLORS[row.index % COLORS.length]}"></div></div><div class="client-tokens"><strong>${escapeHtml(fmtCompactCn(row.totals.processedTokens))}</strong><span class="client-unit">Token</span></div><div class="client-cost">${escapeHtml(fmtUsd(row.totals.cost))}</div><div class="client-calls">${escapeHtml(fmtInt(row.totals.calls))} <span class="client-unit">调用</span></div></div>`).join('');
       document.getElementById('clientSummary').innerHTML = html || '<div class="empty-cell">当前筛选范围没有平台用量</div>';
+      const side = DATA.meta?.report?.codexSideUsage;
+      const allModels = !state.modelQuery && state.vendor === 'all' && state.model === 'all';
+      if (side?.firstDate && allModels && (state.client === 'all' || state.client === 'codex')) {
+        const entries = Object.entries(side.days).filter(([day]) => day >= state.start && day <= state.end);
+        const tokens = entries.reduce((sum, [, row]) => sum + row.tokens, 0);
+        const calls = entries.reduce((sum, [, row]) => sum + row.calls, 0);
+        const note = document.createElement('p');
+        note.className = 'scope-line';
+        note.textContent = calls
+          ? `Codex 侧聊已核实 ${fmtInt(tokens)} Token · ${fmtInt(calls)} 次模型响应`
+          : '本期没有可核实的 Codex 侧聊响应';
+        if (state.start < side.firstDate) note.textContent += ` · ${side.firstDate} 以前的侧聊用量未知`;
+        if (side.skippedFiles) note.textContent += ` · 本次有 ${fmtInt(side.skippedFiles)} 份日志未读到`;
+        document.getElementById('clientSummary').appendChild(note);
+      }
     }
 
     function modelStackSeries(indices, metricKey) {

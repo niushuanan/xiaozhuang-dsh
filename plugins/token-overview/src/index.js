@@ -10,7 +10,7 @@
  */
 
 import { spawn } from 'node:child_process'
-import { readFile, rename, stat, writeFile, mkdir } from 'node:fs/promises'
+import { readFile, rename, stat, writeFile, mkdir, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { prepareHourlyPricing } from './hourly-pricing.js'
@@ -533,6 +533,31 @@ function foldTodayEntries(datasets, date) {
   }
 }
 
+// Tokscale 4.24's hourly JSON omits reasoning. Its native TUI cache retains
+// all five token fields per hour and uses the same filtered, deduplicated requests.
+async function collectCodexHours(command, runCommand, pricingDirectory, range, runtime) {
+  const cacheFile = join(pricingDirectory, 'cache', 'tui-data-cache.json')
+  await rm(cacheFile, { force: true })
+  await runCommand(command[0], [...command.slice(1), 'models', '--light', '--write-cache',
+    '--since', range.start, '--until', range.end, '--client', 'codex', '--no-spinner', '--offline'],
+  { env: { TOKSCALE_CONFIG_DIR: pricingDirectory } })
+  const cache = await readJson(cacheFile)
+  if (cache?.reportScope?.since !== range.start || cache.reportScope.until !== range.end ||
+      cache.enabledClients?.length !== 1 || cache.enabledClients[0] !== 'codex' ||
+      !Array.isArray(cache.data?.hourly)) throw new Error('Missing Codex hourly usage in Tokscale cache')
+  const entries = cache.data.hourly.map(({ datetime, tokens, models, cost, messageCount }) => ({
+    hour: datetime.slice(0, 16), clients: ['codex'], models: models.map(([model]) => model),
+    ...tokens, output: tokens.output + tokens.reasoning, cost, messageCount,
+  }))
+  for (const row of runtime.codexCompactionHours ?? []) {
+    const date = row.hour.slice(0, 10)
+    if (date < range.start || date > range.end) continue
+    entries.push({ ...row, clients: ['codex'], models: [row.model],
+      cost: pricingCost(row, row.model, runtime.pricingRows ?? []) })
+  }
+  return { client: 'codex', entries }
+}
+
 export async function collectHourlySnapshot(directory, reportScript, runCommand, requestedRange) {
   const runtime = await readJson(join(directory, 'runtime.json'))
   const command = runtime?.runtime?.command
@@ -541,6 +566,7 @@ export async function collectHourlySnapshot(directory, reportScript, runCommand,
   if (range === undefined) throw new Error('Tokscale report range is unavailable')
   const pricingDirectory = await prepareHourlyPricing(directory, runtime)
   const datasets = await Promise.all(HOURLY_CLIENTS.map(async (client) => {
+    if (client === 'codex' && runtime.codexSideUsage) return collectCodexHours(command, runCommand, pricingDirectory, range, runtime)
     const run = await runCommand(command[0], [
       ...command.slice(1), 'hourly', '--since', range.start, '--until', range.end,
       '--client', client, '--json', '--no-spinner',
