@@ -8,7 +8,7 @@ Model-only views combine usage across platforms. Model names normalize case, spa
 
 A compact report toolbar provides live model search, vendor and model menus, a result count and a reset action. The menus follow the product’s neutral surface, compact rows and selection marks; the model menu includes its own search. Keyboard arrows select rows, Escape dismisses the menu, and outside clicks dismiss it. Search also matches original names. These filters recalculate historical totals, charts, model tables and price rows; date and platform selection remain available. Today’s forecast retains its platform scope, as the filter note states. Empty results keep the chosen filters for correction or clearing.
 
-Growth momentum has a 1–30-period moving-average slider, initially set to seven. Dragging immediately updates the average, its period-over-period change, legend and caption using the current date, platform, model and daily/weekly/monthly filters. A window longer than the available series shows an insufficient-periods note while retaining the usage bars.
+Growth momentum starts with a seven-period moving average and supports 1–97 periods. Switch to Platform contribution for stacked Token usage by client, Cache reuse for reads, writes and the share of input read from cache, or Model calls for recorded call counts and Token per call. All four views follow the date, platform, model and daily/weekly/monthly filters. Short ranges retain the usage bars, and periods with estimated usage or missing call records omit Token per call.
 
 ## Milestones and usage history
 
