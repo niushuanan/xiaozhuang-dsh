@@ -238,6 +238,13 @@
       font-size: 11px;
       text-align: right;
     }
+    #momentum-section h2 { flex-shrink: 0; }
+    #momentum-section .section-meta { gap: 8px 16px; }
+    .momentum-control { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+    .momentum-control[hidden] { display: none; }
+    .momentum-control input { width: 140px; margin: 0; accent-color: var(--blue); cursor: pointer; }
+    .momentum-control input:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
+    .momentum-control output { min-width: 4ch; color: var(--text); font-variant-numeric: tabular-nums; }
     .chart-shell { position: relative; height: 350px; border-bottom: 1px solid var(--line); }
     .chart-shell.cost-chart { height: 335px; }
     canvas { width: 100% !important; height: 100% !important; }
@@ -577,9 +584,23 @@
     <section class="section" id="momentum-section">
       <div class="section-head">
         <h2>增长节奏</h2>
-        <div class="section-meta">当期用量 · 7 期移动平均 · 环比变化</div>
+        <div class="section-meta">
+          <div class="segment-group" id="momentumViews" role="group" aria-label="增长节奏视图">
+            <button class="segment" type="button" data-momentum-view="trend" aria-pressed="true">用量趋势</button>
+            <button class="segment" type="button" data-momentum-view="platforms" aria-pressed="false">平台贡献</button>
+            <button class="segment" type="button" data-momentum-view="cache" aria-pressed="false">缓存复用</button>
+            <button class="segment" type="button" data-momentum-view="calls" aria-pressed="false">模型调用</button>
+          </div>
+          <label class="momentum-control" for="momentumWindow">
+            <span>移动平均</span>
+            <span>1</span>
+            <input id="momentumWindow" type="range" min="1" max="97" step="1" value="7" aria-label="移动平均期数">
+            <span>97</span>
+            <output id="momentumWindowValue" for="momentumWindow">7 期</output>
+          </label>
+        </div>
       </div>
-      <div class="chart-shell"><canvas id="momentumChart"></canvas></div>
+      <div class="chart-shell"><canvas id="momentumChart" role="img" aria-label="用量趋势图" aria-describedby="momentumCaption"></canvas></div>
       <div class="chart-caption" id="momentumCaption"></div>
     </section>
 
@@ -1164,7 +1185,7 @@ var TokenGrowth = (() => {
     };
     const CLIENT_ORDER = ['codex', 'claude', 'opencode', 'workbuddy', 'zcode'];
     const CLIENT_NAMES = { dsh: 'DSH', codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', zcode: 'Zcode', workbuddy: 'WorkBuddy' };
-    const state = { start: '', end: '', client: 'all', grain: 'day', showAllModels: false, modelView: 'summary', modelMetric: 'tokens', tokenStack: 'type', costStack: 'client', cumulativeMetric: 'processedTokens', composition: 'client', calendarMetric: 'processedTokens', focusedMilestone: null, modelQuery: '', vendor: 'all', model: 'all' };
+    const state = { start: '', end: '', client: 'all', grain: 'day', momentumView: 'trend', momentumWindow: 7, showAllModels: false, modelView: 'summary', modelMetric: 'tokens', tokenStack: 'type', costStack: 'client', cumulativeMetric: 'processedTokens', composition: 'client', calendarMetric: 'processedTokens', focusedMilestone: null, modelQuery: '', vendor: 'all', model: 'all' };
     const TOP_MODEL_STACK = 12;
     let tokenChart;
     let costChart;
@@ -2051,34 +2072,113 @@ var TokenGrowth = (() => {
 
     /* ---------- 增长节奏 ---------- */
 
-    function renderMomentum(indices) {
-      const series = bucketize(sourceForClient(state.client), indices, 'processedTokens');
-      if (!series.values.some((value) => value > 0)) {
-        clearChart('momentumChart');
-        return caption('momentumCaption', '当前筛选范围没有数据');
+    function momentumBar(label, data, backgroundColor) {
+      return { label, data, backgroundColor, borderWidth: 0, barPercentage: .86, categoryPercentage: .92, order: 3 };
+    }
+
+    function momentumLine(label, data, color) {
+      return { label, data, type: 'line', borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, pointHitRadius: 8, order: 1 };
+    }
+
+    function momentumOptions({ stacked = false, percent = false, rightAxis = false } = {}) {
+      const options = analyticsOptions({ stacked });
+      options.animation = false;
+      if (rightAxis) {
+        options.scales.y1 = { position: 'right', beginAtZero: true, stacked: false, border: { display: false }, grid: { display: false }, ticks: { color: '#96979b', font: { size: 10 }, callback: (value) => percent ? `${value}%` : fmtCompactCn(value) } };
+        options.plugins.tooltip.callbacks.label = (item) => `${item.dataset.label}: ${formatMetricValue(item.raw, { percent: percent && item.dataset.yAxisID === 'y1' })}`;
       }
-      const average = series.values.map((_, index) => index < 6 ? null : sum(series.values.slice(index - 6, index + 1)) / 7);
+      return options;
+    }
+
+    function drawMomentum(labels, datasets, options, note) {
+      drawChart('momentumChart', { type: 'bar', data: { labels, datasets }, options });
+      caption('momentumCaption', note);
+    }
+
+    function emptyMomentum(note) {
+      clearChart('momentumChart');
+      caption('momentumCaption', note);
+    }
+
+    function renderMomentum(indices) {
+      const source = sourceForClient(state.client);
+      const clients = state.client === 'all' ? sortedClients() : [state.client];
+      if (state.momentumView === 'platforms') return renderMomentumPlatforms(indices, clients);
+      if (state.momentumView === 'cache') return renderMomentumCache(indices, source);
+      if (state.momentumView === 'calls') return renderMomentumCalls(indices, source, clients);
+      const periods = state.momentumWindow;
+      document.getElementById('momentumWindowValue').textContent = `${periods} 期`;
+      const { labels, values } = bucketize(source, indices, 'processedTokens');
+      if (!values.some((value) => value > 0)) return emptyMomentum('当前筛选范围没有数据');
+      let rolling = 0;
+      const average = values.map((value, index) => {
+        rolling += value - (values[index - periods] ?? 0);
+        return index + 1 < periods ? null : rolling / periods;
+      });
       const rawChange = average.map((value, index) => value === null || index === 0 || average[index - 1] === null || !average[index - 1] ? null : (value - average[index - 1]) / average[index - 1] * 100);
       const change = rawChange.map((value) => value === null ? null : Math.max(-100, Math.min(300, value)));
       const clamped = rawChange.some((value) => value !== null && (value > 300 || value < -100));
-      const options = analyticsOptions();
-      options.scales.y1 = { position: 'right', beginAtZero: true, border: { display: false }, grid: { display: false }, ticks: { color: '#96979b', font: { size: 10 }, callback: (value) => value + '%' } };
-      options.plugins.tooltip.callbacks.label = (item) => `${item.dataset.label}: ${item.dataset.yAxisID === 'y1' ? formatMetricValue(item.raw, { percent: true }) : fmtInt(item.raw)}`;
-      drawChart('momentumChart', {
-        type: 'bar',
-        data: {
-          labels: series.labels,
-          datasets: [
-            { label: '当期 Token', data: series.values, backgroundColor: '#d7e4f8', borderWidth: 0, barPercentage: .86, categoryPercentage: .92, order: 3 },
-            { label: '7 期移动平均', type: 'line', data: average, borderColor: '#369cf2', backgroundColor: '#369cf2', borderWidth: 2, pointRadius: 0, pointHitRadius: 8, tension: .3, order: 1 },
-            { label: '均线环比', type: 'line', data: change, borderColor: '#ff8738', borderDash: [4, 3], backgroundColor: '#ff8738', borderWidth: 2, pointRadius: 0, pointHitRadius: 8, tension: .2, yAxisID: 'y1', order: 0 }
-          ]
-        },
-        options
+      const options = momentumOptions({ percent: true, rightAxis: true });
+      const tooltipLabel = options.plugins.tooltip.callbacks.label;
+      options.plugins.tooltip.callbacks.label = (item) => item.dataset.yAxisID === 'y1'
+        ? `${item.dataset.label}: ${formatMetricValue(rawChange[item.dataIndex], { percent: true })}` : tooltipLabel(item);
+      const latestAverage = average.at(-1);
+      const latestRaw = rawChange.at(-1);
+      const averageNote = latestAverage === null ? `不足 ${periods} 期，暂不显示均线` : `${periods} 期均线 ${fmtInt(latestAverage)}`;
+      const changeNote = latestRaw === null ? '' : ` · 均线环比 ${latestRaw >= 0 ? '+' : ''}${latestRaw.toFixed(1)}%`;
+      drawMomentum(labels, [
+        momentumBar('当期 Token', values, '#d7e4f8'),
+        { ...momentumLine(`${periods} 期移动平均`, average, '#369cf2'), tension: .3 },
+        { ...momentumLine('均线环比', change, '#ff8738'), borderDash: [4, 3], tension: .2, yAxisID: 'y1', order: 0 },
+      ], options, `最近一期 ${fmtInt(values.at(-1))} Token · ${averageNote}${changeNote}${clamped ? ' · 环比曲线最高显示 +300%，悬停可看实际值' : ''}`);
+    }
+
+    function renderMomentumPlatforms(indices, clients) {
+      const rows = clients.map((client, index) => ({
+        ...bucketize(sourceForClient(client), indices, 'processedTokens'),
+        name: clientName(client), color: CLIENT_COLORS[client] || (client === 'dsh' ? '#25a5a0' : COLORS[index % COLORS.length]),
+      })).filter(row => row.values.some(value => value > 0));
+      if (!rows.length) return emptyMomentum('当前筛选范围没有平台用量');
+      const latest = sum(rows.map(row => row.values.at(-1)));
+      const lead = rows.reduce((best, row) => row.values.at(-1) > best.values.at(-1) ? row : best);
+      const note = latest ? `最近一期 ${fmtInt(latest)} Token${rows.length > 1 ? ` · ${lead.name} 用量最高，占 ${fmtPct(lead.values.at(-1) / latest)}` : ''}` : '最近一期无平台用量';
+      drawMomentum(rows[0].labels, rows.map(row => momentumBar(row.name, row.values, row.color)), momentumOptions({ stacked: true }), note);
+    }
+
+    function renderMomentumCache(indices, source) {
+      const { labels, values } = aggregateSeries(source, indices, ['inputTokens', 'cacheReadTokens', 'cacheWriteTokens']);
+      const ratio = values.inputTokens.map((input, index) => {
+        const read = values.cacheReadTokens[index];
+        const total = input + read + values.cacheWriteTokens[index];
+        return total > 0 ? read / total * 100 : null;
       });
-      const latest = change[change.length - 1];
-      const latestRaw = rawChange[rawChange.length - 1];
-      caption('momentumCaption', `最近一期 ${fmtInt(series.values[series.values.length - 1])} Token · 7 期均线 ${fmtInt(number(average[average.length - 1]))}${latestRaw === null || latestRaw === undefined ? '' : ` · 均线环比 ${latestRaw >= 0 ? '+' : ''}${latestRaw.toFixed(1)}%`}${clamped ? ' · 超过 +300% 或低于 -100% 的环比按边界截断显示' : ''}`);
+      if (!ratio.some(value => value !== null)) return emptyMomentum('当前筛选范围没有可用的输入 Token 明细');
+      const options = momentumOptions({ stacked: true, percent: true, rightAxis: true });
+      options.scales.y1.max = 100;
+      const latest = ratio.at(-1);
+      const note = latest === null ? '最近一期缺少输入 Token 明细' : `最近一期读取 ${fmtInt(values.cacheReadTokens.at(-1))} Token · 写入 ${fmtInt(values.cacheWriteTokens.at(-1))} Token · 读取占全部输入 ${formatMetricValue(latest, { percent: true })}`;
+      drawMomentum(labels, [
+        momentumBar('缓存读取', values.cacheReadTokens, '#6bace8'),
+        momentumBar('缓存写入', values.cacheWriteTokens, '#b9a8ee'),
+        { ...momentumLine('缓存读取占输入', ratio, '#147766'), yAxisID: 'y1' },
+      ], options, note);
+    }
+
+    function renderMomentumCalls(indices, source, clients) {
+      const { labels, values } = aggregateSeries(source, indices, ['calls', 'processedTokens']);
+      if (!values.calls.some(value => value > 0)) return emptyMomentum('当前筛选范围没有模型调用记录');
+      const estimated = new Set(journeyEstimates());
+      const clientSources = clients.map(sourceForClient);
+      const incomplete = new Set(indices.filter(index => estimated.has(DATA.days[index]) || clientSources.some(series =>
+        number(series.processedTokens?.[index]) > 0 && !number(series.calls?.[index])
+      )).map(index => grainKey(DATA.days[index])));
+      const intensity = values.calls.map((calls, index) => calls && !incomplete.has(labels[index]) ? values.processedTokens[index] / calls : null);
+      const latest = intensity.at(-1);
+      const note = `最近一期记录 ${fmtInt(values.calls.at(-1))} 次模型调用${latest === null ? '' : ` · 每次 ${fmtInt(latest)} Token`}${incomplete.size ? ' · 含估算用量或缺少调用记录的期次不计算每次用量' : ''}`;
+      drawMomentum(labels, [
+        momentumBar('模型调用', values.calls, '#a6c8ef'),
+        { ...momentumLine('每次调用 Token', intensity, '#7753ba'), yAxisID: 'y1' },
+      ], momentumOptions({ rightAxis: true }), note);
     }
 
     /* ---------- 结构占比 ---------- */
@@ -2640,6 +2740,18 @@ var TokenGrowth = (() => {
       document.getElementById('asOf').textContent = `数据截止 ${String(generated).slice(0, 10)} · ${timezone}`;
       renderFilters();
       renderMethodology();
+      document.getElementById('momentumWindow').addEventListener('input', (event) => {
+        state.momentumWindow = Number(event.target.value);
+        renderMomentum(activeIndices());
+      });
+      const momentumViews = document.querySelectorAll('[data-momentum-view]');
+      momentumViews.forEach(button => button.addEventListener('click', () => {
+        state.momentumView = button.dataset.momentumView;
+        momentumViews.forEach(view => view.setAttribute('aria-pressed', String(view === button)));
+        document.querySelector('.momentum-control').hidden = state.momentumView !== 'trend';
+        document.getElementById('momentumChart').setAttribute('aria-label', `${button.textContent}图`);
+        renderMomentum(activeIndices());
+      }));
       document.getElementById('modelSearch').addEventListener('input', (event) => {
         state.modelQuery = event.target.value;
         state.model = 'all';

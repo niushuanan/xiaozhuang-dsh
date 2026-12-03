@@ -3,6 +3,82 @@ import { readFile } from 'node:fs/promises'
 import { runInNewContext } from 'node:vm'
 import test from 'node:test'
 
+test('momentum uses the selected period count for its average and growth rate', async () => {
+  const page = await readFile(new URL('../assets/report.html', import.meta.url), 'utf8')
+  const source = page.match(/<script>\s*([\s\S]*?)<\/script>/)[1]
+  assert.match(page.match(/<input id="momentumWindow"[^>]+>/)?.[0] || '', /max="97"/)
+  const days = Array.from({ length: 98 }, (_, i) => new Date(Date.UTC(2026, 9, i + 1)).toISOString().slice(0, 10))
+  for (const { periods, average, rate } of [
+    { periods: 1, average: 98, rate: 100 / 97 },
+    { periods: 7, average: 95, rate: 100 / 94 },
+    { periods: 97, average: 50, rate: 100 / 49 },
+  ]) {
+    const fields = {}
+    const result = runInNewContext(source + `
+      state.start = DATA.days[0]; state.end = DATA.days.at(-1); state.momentumWindow = ${periods};
+      let chart; drawChart = (name, config) => { chart = config; };
+      renderMomentum(activeIndices()); chart;`, {
+      window: { __TOKSCALE_DATA__: { days, dailyTotals: { processedTokens: days.map((_, i) => i + 1) } }, addEventListener() {} },
+      document: { getElementById: id => fields[id] ||= { classList: { toggle() {} } }, querySelector: () => null },
+      setInterval: () => 1, clearInterval() {}, Intl, Date,
+    })
+    assert.equal(result.data.datasets[1].data.at(-1), average, `${periods}-period mean`)
+    assert.equal(result.data.datasets[1].data.filter(value => value !== null).length, days.length + 1 - periods)
+    assert.ok(Math.abs(result.data.datasets[2].data.at(-1) - rate) < 1e-10, `${periods}-period growth`)
+    assert.equal(result.data.datasets[1].label, `${periods} 期移动平均`)
+    assert.match(fields.momentumCaption.textContent, new RegExp(`${periods} 期均线`))
+  }
+})
+
+test('momentum explains when the selected window has too few periods', async () => {
+  const page = await readFile(new URL('../assets/report.html', import.meta.url), 'utf8')
+  const source = page.match(/<script>\s*([\s\S]*?)<\/script>/)[1]
+  const fields = {}
+  const result = runInNewContext(source + `
+    state.start = DATA.days[0]; state.end = DATA.days.at(-1); state.momentumWindow = 97;
+    let chart; drawChart = (name, config) => { chart = config; };
+    renderMomentum(activeIndices()); chart;`, {
+    window: { __TOKSCALE_DATA__: { days: ['2026-10-01', '2026-10-02'], dailyTotals: { processedTokens: [10, 20] } }, addEventListener() {} },
+    document: { getElementById: id => fields[id] ||= { classList: { toggle() {} } }, querySelector: () => null },
+    setInterval: () => 1, clearInterval() {}, Intl, Date,
+  })
+  assert.deepEqual(Array.from(result.data.datasets[1].data), [null, null])
+  assert.match(fields.momentumCaption.textContent, /不足 97 期/)
+  assert.doesNotMatch(fields.momentumCaption.textContent, /均线 0/)
+})
+
+test('momentum breaks down platforms, cache reuse and model calls within the current filters', async () => {
+  const page = await readFile(new URL('../assets/report.html', import.meta.url), 'utf8')
+  const source = page.match(/<script>\s*([\s\S]*?)<\/script>/)[1]
+  const days = ['2026-11-02', '2026-11-03', '2026-11-09']
+  const codex = { processedTokens: [100, 300, 60], calls: [1, 3, 0], inputTokens: [40, 100, 30], cacheReadTokens: [20, 180, 20], cacheWriteTokens: [20, 0, 0] }
+  const dsh = { processedTokens: [50, 80, 10], calls: [2, 4, 1] }
+  const fields = {}
+  const views = runInNewContext(source + `
+    state.start = DATA.days[0]; state.end = DATA.days.at(-1); state.grain = 'week';
+    let chart; drawChart = (id, config) => { chart = config; };
+    function view(mode) {
+      state.momentumView = mode;
+      renderMomentum(activeIndices());
+      return Object.fromEntries(chart.data.datasets.map(row => [row.label, row.data]));
+    }
+    const platforms = view('platforms');
+    state.client = 'codex';
+    ({ platforms, cache: view('cache'), calls: view('calls'), caption: document.getElementById('momentumCaption').textContent });`, {
+    window: { __TOKSCALE_DATA__: { days, clients: ['codex', 'dsh'], dailyClients: { codex, dsh } }, addEventListener() {} },
+    document: { getElementById: id => fields[id] ||= { classList: { toggle() {} } }, querySelector: () => null },
+    setInterval: () => 1, clearInterval() {}, Intl, Date,
+  })
+  assert.deepEqual(Array.from(views.platforms.Codex), [400, 60])
+  assert.deepEqual(Array.from(views.platforms.DSH), [130, 10])
+  assert.deepEqual(Array.from(views.cache['缓存读取']), [200, 20])
+  assert.deepEqual(Array.from(views.cache['缓存写入']), [20, 0])
+  assert.ok(Math.abs(views.cache['缓存读取占输入'][0] - 100 * 200 / 360) < 1e-10)
+  assert.deepEqual(Array.from(views.calls['模型调用']), [4, 0])
+  assert.deepEqual(Array.from(views.calls['每次调用 Token']), [100, null])
+  assert.match(views.caption, /缺少调用记录/)
+})
+
 test('cumulative growth continues one month with a separate forecast and uncertainty band', async () => {
   const page = await readFile(new URL('../assets/report.html', import.meta.url), 'utf8')
   const source = page.match(/<script>\s*([\s\S]*?)<\/script>/)[1]
