@@ -2,6 +2,8 @@
 
 The native Token Overview plugin adds a Settings entry and a local report at `/plugins/token-overview/report/`. The canonical `tokscale-token-report` Skill owns collection, fork/subagent deduplication, completed-day recovery, token definitions and API-equivalent prices. Deleting this plugin directory removes its functionality without changing the official core.
 
+The shared collector requires Tokscale 4.24.0 or later in the 4.x series and restores usage from compressed Codex rollouts. See [collector setup and verification](support/TOKSCALE_RUNTIME.md).
+
 ## Models and filters
 
 Model-only views combine usage across platforms. Model names normalize case, spaces, underscores and known provider prefixes; model versions, Flash/Pro, context variants and access variants remain distinct. Daily source records and recorded costs stay unchanged. Settings and report charts share the same identity rules. Model tables retain the contributing platforms and switch between totals, monthly and daily detail.
