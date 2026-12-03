@@ -1,0 +1,161 @@
+--- a/scripts/tokscale_token_report.py
++++ b/scripts/tokscale_token_report.py
+@@ -11,6 +11,7 @@
+ import shutil
+ import subprocess
+ import sys
++import tempfile
+ from dataclasses import dataclass
+ from pathlib import Path
+ from typing import Any, Iterable
+@@ -18,8 +19,9 @@
+ from official_pricing import TTL_SECONDS, fresh, load_official_prices, model_key
+
+
+-PINNED_TOKSCALE_VERSION = "4.5.3"
+-MIN_TOKSCALE_VERSION = (4, 5, 3)
++PINNED_TOKSCALE_VERSION = "4.24.0"
++MIN_TOKSCALE_VERSION = (4, 24, 0)
++MIN_FORK_SAFE_HISTORY_VERSION = (4, 5, 3)
+ SUPPORTED_TOKSCALE_MAJOR = 4
+ TOKSCALE_TIMEOUT_SECONDS = 300
+ DSH_SCAN_TIMEOUT_SECONDS = 300
+@@ -113,7 +115,7 @@
+     return shutil.which(command)
+
+
+-def run_capture(command: list[str]) -> str:
++def run_capture(command: list[str], *, env: dict[str, str] | None = None) -> str:
+     try:
+         completed = subprocess.run(
+             command,
+@@ -122,6 +124,7 @@
+             stderr=subprocess.PIPE,
+             timeout=TOKSCALE_TIMEOUT_SECONDS,
+             check=False,
++            env=env,
+         )
+         if completed.returncode != 0:
+             rendered = " ".join(command)
+@@ -157,6 +160,14 @@
+     )
+
+
++def is_fork_safe_history_version(version: tuple[int, int, int] | None) -> bool:
++    return bool(
++        version
++        and version[0] == SUPPORTED_TOKSCALE_MAJOR
++        and version >= MIN_FORK_SAFE_HISTORY_VERSION
++    )
++
++
+ @dataclass(frozen=True)
+ class TokscaleRuntime:
+     command: tuple[str, ...]
+@@ -193,7 +204,7 @@
+                 )
+             warnings.append(
+                 f"Ignored installed tokscale ({version_text or 'unknown version'}): "
+-                f"requires compatible 4.x >= {PINNED_TOKSCALE_VERSION} for Codex fork deduplication."
++                f"requires compatible 4.x >= {PINNED_TOKSCALE_VERSION} for compressed Codex logs and fork deduplication."
+             )
+         except Exception as exc:
+             warnings.append(f"Ignored installed tokscale because version detection failed: {exc}")
+@@ -712,7 +723,7 @@
+
+     runtime_meta = json.loads(runtime_path.read_text(encoding="utf-8"))
+     runtime_version = str((runtime_meta.get("runtime") or {}).get("version") or "")
+-    if not is_supported_tokscale_version(parse_semver(runtime_version)):
++    if not is_fork_safe_history_version(parse_semver(runtime_version)):
+         raise ValueError(
+             f"History snapshot runtime is not fork-safe: {runtime_version or 'unknown'}"
+         )
+@@ -778,7 +789,7 @@
+     runtime_version = str(
+         (payload.get("sourceSnapshot") or {}).get("runtimeVersion") or ""
+     )
+-    if not is_supported_tokscale_version(parse_semver(runtime_version)):
++    if not is_fork_safe_history_version(parse_semver(runtime_version)):
+         raise ValueError(
+             f"Built-in recovery runtime is not fork-safe: {runtime_version or 'unknown'}"
+         )
+@@ -1221,7 +1232,13 @@
+         command.append("--json")
+     if subcommand != "clients":
+         command.append("--no-spinner")
+-    return json.loads(run_capture(command))
++    if clients is not None:
++        return json.loads(run_capture(command))
++
++    # Tokscale has native DSH support. The shared collector owns DSH accounting.
++    with tempfile.TemporaryDirectory(prefix="tokscale-empty-dsh-") as empty_dsh:
++        env = {**os.environ, "DSH_HOME": empty_dsh}
++        return json.loads(run_capture(command, env=env))
+
+
+ def forwarded_tokscale_clients(clients: list[str] | None) -> list[str] | None:
+@@ -2005,8 +2022,8 @@
+     )
+     output_dir.mkdir(parents=True, exist_ok=True)
+
+-    # DSH is scanned locally (its session format is not a tokscale client), so
+-    # it is removed from the tokscale CLI filter and merged in below.
++    # Use the shared scanner for DSH so its totals and hourly report share the
++    # same seed boundaries and session-generation rules.
+     tokscale_clients = forwarded_tokscale_clients(clients)
+     dsh_wanted = (clients is None or DSH_CLIENT in clients) and not args.no_dsh
+     dsh_meta: dict[str, Any] = {"enabled": False}
+--- a/tests/test_tokscale_token_report.py
++++ b/tests/test_tokscale_token_report.py
+@@ -30,8 +30,9 @@
+
+     def test_supported_version_stays_on_validated_major(self) -> None:
+         self.assertFalse(report.is_supported_tokscale_version((2, 0, 11)))
+-        self.assertTrue(report.is_supported_tokscale_version((4, 5, 3)))
+-        self.assertTrue(report.is_supported_tokscale_version((4, 9, 0)))
++        self.assertFalse(report.is_supported_tokscale_version((4, 5, 3)))
++        self.assertTrue(report.is_supported_tokscale_version((4, 24, 0)))
++        self.assertTrue(report.is_fork_safe_history_version((4, 5, 3)))
+         self.assertFalse(report.is_supported_tokscale_version((5, 0, 0)))
+
+     def test_old_installed_binary_falls_back_to_pinned_npx(self) -> None:
+@@ -40,18 +41,35 @@
+
+         def fake_run(command: list[str]) -> str:
+             if command[0] == "/old/tokscale":
+-                return "tokscale 2.0.0\n"
+-            return "tokscale 4.5.3\n"
++                return "tokscale 4.5.3\n"
++            return "tokscale 4.24.0\n"
+
+         with mock.patch.object(report, "which", side_effect=fake_which), mock.patch.object(
+             report, "run_capture", side_effect=fake_run
+         ):
+             runtime = report.resolve_tokscale_runtime()
+
+-        self.assertEqual(runtime.version, "4.5.3")
++        self.assertEqual(runtime.version, "4.24.0")
+         self.assertEqual(runtime.source, "npx-pinned-fallback")
+-        self.assertIn("tokscale@4.5.3", runtime.command)
++        self.assertIn("tokscale@4.24.0", runtime.command)
+         self.assertEqual(len(runtime.warnings), 1)
++
++    def test_all_client_tokscale_scan_leaves_dsh_to_the_shared_collector(self) -> None:
++        runtime = report.TokscaleRuntime(("tokscale",), "4.24.0", "installed")
++
++        def run(command, *, env):
++            self.assertEqual(command[1], "graph")
++            native_dsh_home = Path(env["DSH_HOME"])
++            self.assertTrue(native_dsh_home.is_dir())
++            self.assertFalse((native_dsh_home / "sessions").exists())
++            self.assertNotEqual(native_dsh_home, Path("/real/dsh"))
++            return '{"contributions": []}'
++
++        with mock.patch.dict(report.os.environ, {"DSH_HOME": "/real/dsh"}), mock.patch.object(
++            report, "run_capture", side_effect=run
++        ):
++            self.assertEqual(report.load_tokscale_json(runtime, "graph"), {"contributions": []})
++            self.assertEqual(report.default_dsh_sessions_root(), Path("/real/dsh/sessions"))
+
+     def test_run_capture_keeps_stderr_warnings_out_of_json_stdout(self) -> None:
+         completed = report.subprocess.CompletedProcess(
