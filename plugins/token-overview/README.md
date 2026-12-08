@@ -6,7 +6,7 @@ The shared collector requires Tokscale 4.24.0 or later in the 4.x series and res
 
 ## Usage ranking
 
-Day, Shanghai calendar week, and month rankings share the report's existing date, platform, and model filters. The monthly list shows the share from its ten highest-usage days. Week and month dates open the corresponding daily ranking, and returning restores the original page. Open a day for exact totals, cache and call figures, and platform contributions. Use 10, 30, 50, or a custom number of rows per page.
+Day, Shanghai calendar week, and month rankings share the report's existing date, platform, and model filters. Months rank by cumulative tokens from the first of each month through today’s day of the month in Shanghai, or the last day of a shorter month. The selected date range also applies. Each row shows the cumulative amount, its share of the selected month total, and that total. The cutoff advances daily in an open report. Select a month or week to see its ranked days. Returning restores the original page. Open a day for exact totals, cache and call figures, and platform contributions. Use 10, 30, 50, or a custom number of rows per page.
 
 ## Models and filters
 
