@@ -4,6 +4,12 @@ The native Token Overview plugin adds a Settings entry and a local report at `/p
 
 The shared collector requires Tokscale 4.24.0 or later in the 4.x series and restores usage from compressed Codex rollouts. See [collector setup and verification](support/TOKSCALE_RUNTIME.md).
 
+## Usage ranking
+
+The detailed report ranks observed usage by day, Shanghai calendar week (Monday–Sunday), or month. It follows the report's date, platform, and model scope by default. The section can choose its own date range and narrow platform or model without reloading the report. More filters select processed, non-cache, or cached tokens, change sorting, and exclude partial or current periods. Page size supports 10, 30, 50, and custom counts.
+
+Period analysis compares the sum and share of each period's ten busiest days. A ranking row opens usage and platform details. Drilling into daily ranks and returning restores the original scope and page. The leaderboard reads the existing daily snapshot and marks incomplete periods and applicable Codex estimates.
+
 ## Models and filters
 
 Model-only views combine usage across platforms. Model names normalize case, spaces, underscores and known provider prefixes; model versions, Flash/Pro, context variants and access variants remain distinct. Daily source records and recorded costs stay unchanged. Settings and report charts share the same identity rules. Model tables retain the contributing platforms and switch between totals, monthly and daily detail.

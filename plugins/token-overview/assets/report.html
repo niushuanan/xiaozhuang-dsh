@@ -407,6 +407,81 @@
     .journey-details p { color:var(--muted); font-size:10px; line-height:1.8; }
     .journey-details button { border:0; background:transparent; color:#4e86b7; font:inherit; font-size:10px; cursor:pointer; white-space:nowrap; }
     @media(max-width:680px) { .journey-rail { grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 0; } .journey-stop strong { font-size:16px; } .journey-facts { grid-template-columns:1fr; gap:12px; } .journey-facts>div { display:grid; grid-template-columns:110px 1fr; } .journey-facts dd { margin:0 0 3px; } .journey-facts p { grid-column:2; } .journey-pace>span { display:block; margin-left:0; } }
+    #ranking-section { scroll-margin-top: 12px; }
+    #ranking-section [hidden] { display: none !important; }
+    .rank-toolbar, .rank-date-inputs, .rank-scope, .rank-footer, .rank-pagination, #rankBadges {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    }
+    .rank-toolbar { padding: 9px 11px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
+    .rank-toolbar label, .rank-pagination label { display: inline-flex; align-items: center; gap: 5px; }
+    .rank-toolbar label, .rank-scope, .rank-footer { color: var(--muted-strong); font-size: 12px; }
+    .rank-toolbar select, .rank-toolbar input[type="date"], .rank-pagination select, .rank-pagination input {
+      background: #fff; height: 30px; font: inherit; color: var(--text); border-radius: 8px;
+      border: 1px solid var(--line-strong); padding: 0 7px; max-width: min(220px, 62vw); min-width: 0;
+    }
+    .rank-toolbar input[type="checkbox"] { accent-color: var(--blue); }
+    .rank-more { margin-left: auto; }
+    .rank-toolbar.rank-advanced { margin-top: 6px; background: #fff; }
+    .rank-scope { min-height: 31px; padding: 4px 0; }
+    .rank-text-button, .rank-badge { color: #1769ac; cursor: pointer; font: inherit; }
+    .rank-text-button { background: none; border: 0; padding: 3px 0; }
+    .rank-badge { border: 1px solid #d5e7fb; background: #edf5ff; border-radius: 999px; padding: 2px 7px; font-size: 11px; }
+    .rank-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+    .rank-summary > div, #rankDetailMetrics > div { background: var(--surface); border-radius: 9px; padding: 8px 11px; }
+    .rank-summary > div > span, #rankDetailMetrics span { display: block; color: var(--muted-strong); font-size: 11px; }
+    .rank-summary strong { font-size: 18px; font-weight: 700; }
+    .rank-summary small { color: var(--muted-strong); font-size: 11px; }
+    .rank-row {
+      display: grid; grid-template-columns: 48px minmax(134px, 222px) minmax(25px, 1fr) minmax(108px, 135px) 15px;
+      align-items: center; gap: 10px; width: 100%; min-height: 36px; background: #fff; border: 0;
+      border-bottom: 1px solid var(--line); padding: 2px 6px; text-align: left; font: inherit; font-size: 12px; color: var(--text);
+    }
+    button.rank-row { cursor: pointer; }
+    button.rank-row:hover { background: #f5f9ff; }
+    .rank-row.rank-analysis-row { grid-template-columns: minmax(96px, 160px) minmax(84px, 130px) minmax(36px, 1fr) minmax(84px, 135px) 15px; }
+    .rank-row.rank-columns { min-height: 29px; border-top: 1px solid var(--line); color: var(--muted-strong); }
+    .rank-columns span:nth-of-type(4), .rank-number, .rank-arrow { text-align: right; }
+    .rank-position, .rank-number { font-variant-numeric: tabular-nums; font-weight: 650; }
+    #rankRows > .rank-row:first-child .rank-position { color: #1769ac; }
+    .rank-number { white-space: nowrap; }
+    .rank-period { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 5px; }
+    .rank-period small { font-size: 10px; color: var(--muted-strong); background: var(--surface); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+    .rank-track { display: block; height: 5px; overflow: hidden; background: #e8eef6; border-radius: 4px; }
+    .rank-track > span { display: block; height: 100%; background: var(--blue); border-radius: inherit; }
+    .rank-share { display: grid; grid-template-columns: 1fr 43px; align-items: center; gap: 6px; }
+    .rank-arrow { color: var(--muted); font-size: 15px; }
+    .rank-footer { justify-content: space-between; padding: 9px 0 2px; }
+    .rank-pagination .segment { min-width: 28px; padding: 0 6px; border-radius: 7px; }
+    .rank-pagination .segment:disabled { opacity: .4; cursor: default; transform: none; }
+    .rank-pagination input { width: 65px; }
+    #rankPage { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
+    #ranking-section :is(button, select, input):focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+    #ranking-section #rankDetail {
+      color: var(--text); background: #fff; position: fixed; inset: 0 0 0 auto; margin: 0;
+      max-width: none; width: min(465px, 100%); height: 100%; max-height: none;
+      border: 0; border-left: 1px solid var(--line); padding: 22px; animation: rank-slide .16s ease-out;
+    }
+    #rankDetail::backdrop { background: #1e29342c; }
+    @keyframes rank-slide { from { transform: translateX(16px); opacity: .7; } to { transform: none; opacity: 1; } }
+    .rank-close { float: right; }
+    #rankDetailScope { margin: 5px 0 13px; color: var(--muted-strong); font-size: 12px; }
+    #rankDetailMetrics { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 15px; }
+    #rankDetail h3 { font-size: 13px; margin: 12px 0 6px; }
+    .rank-detail-row { display: grid; grid-template-columns: minmax(90px, auto) 1fr minmax(94px, auto); align-items: center; gap: 7px; margin-bottom: 7px; font-size: 12px; }
+    #rankDailyBars { height: 45px; display: flex; align-items: flex-end; gap: 3px; }
+    #rankDailyBars span { flex: 1; min-width: 0; background: var(--blue); border-radius: 2px 2px 0 0; }
+    #rankDailyBars .rank-no-data { background: var(--line); }
+    #rankDrill { margin-top: 12px; }
+    @media (max-width: 620px) {
+      .rank-row { grid-template-columns: 28px minmax(83px, 1fr) minmax(14px, .95fr) 97px 11px; gap: 5px; min-height: 35px; }
+      .rank-row.rank-analysis-row { grid-template-columns: minmax(75px, 1fr) 62px 48px 67px 10px; }
+      .rank-share { grid-template-columns: 1fr; }
+      .rank-share .rank-track { display: none; }
+      .rank-summary > div { padding: 7px; }
+      .rank-summary strong { font-size: 14px; }
+      .rank-summary small { display: block; }
+    }
+    @media (prefers-reduced-motion: reduce) { #ranking-section #rankDetail { animation: none; } }
   </style>
   <link rel="stylesheet" href="./forecast.css">
 </head>
@@ -471,6 +546,7 @@
       <a href="#clientSummary">平台对比</a>
       <a href="#growth-section">累计增长</a>
       <a href="#momentum-section">增长节奏</a>
+      <a href="#ranking-section">用量排行</a>
       <a href="#forecast-section">今日预测</a>
       <a href="#composition-section">结构占比</a>
       <a href="#concentration-section">集中度</a>
@@ -604,6 +680,85 @@
       <div class="chart-caption" id="momentumCaption"></div>
     </section>
 
+
+    <section class="section" id="ranking-section" aria-labelledby="ranking-title">
+      <div class="section-head">
+        <h2 id="ranking-title">用量排行榜</h2>
+        <div class="segment-group" role="group" aria-label="用量排行视图">
+          <button class="segment" type="button" data-rank-setting="view" value="rank" aria-pressed="true">排行榜</button>
+          <button class="segment" type="button" data-rank-setting="view" value="analysis" aria-pressed="false">分期分析</button>
+        </div>
+      </div>
+      <div class="rank-toolbar">
+        <div class="segment-group" id="rankGrains" role="group" aria-label="排名周期">
+          <button class="segment" type="button" data-rank-setting="grain" value="day" aria-pressed="true">日榜</button>
+          <button class="segment" type="button" data-rank-setting="grain" value="week" aria-pressed="false">周榜</button>
+          <button class="segment" type="button" data-rank-setting="grain" value="month" aria-pressed="false">月榜</button>
+        </div>
+        <div class="segment-group" id="rankAnalysis" role="group" aria-label="分期分析周期" hidden>
+          <button class="segment" type="button" data-rank-setting="analysis" value="week" aria-pressed="false">按周</button>
+          <button class="segment" type="button" data-rank-setting="analysis" value="month" aria-pressed="true">按月</button>
+          <button class="segment" type="button" data-rank-setting="analysis" value="year" aria-pressed="false">按年</button>
+        </div>
+        <label>时间范围 <select id="rankRange">
+          <option value="report">跟随报告</option><option value="all">全部历史</option>
+          <option value="30">近 30 天</option><option value="90">近 90 天</option>
+          <option value="this-week">本周</option><option value="this-month">本月</option><option value="this-year">今年</option>
+          <option value="year">指定年份</option><option value="month">指定月份</option><option value="week">指定自然周</option>
+          <option value="custom">自定义日期</option>
+        </select></label>
+        <label id="rankSelectedPeriod" hidden>所选周期 <select id="rankPeriod"></select></label>
+        <div class="rank-date-inputs" id="rankDates" hidden>
+          <label>起 <input id="rankStart" type="date" aria-label="榜单开始日期"></label>
+          <label>止 <input id="rankEnd" type="date" aria-label="榜单结束日期"></label>
+        </div>
+        <label>平台 <select id="rankClient"></select></label>
+        <button class="segment rank-more" type="button" id="rankMore" aria-expanded="false" aria-controls="rankAdvanced">更多筛选</button>
+      </div>
+      <div class="rank-toolbar rank-advanced" id="rankAdvanced" hidden>
+        <label>模型 <select id="rankModel"></select></label>
+        <label>Token 口径 <select id="rankMetric">
+          <option value="processedTokens">总 Token</option><option value="nonCacheTokens">非缓存 Token</option><option value="cacheReadTokens">缓存读取</option>
+        </select></label>
+        <label id="rankSortLabel">排序 <select id="rankSort">
+          <option value="desc">用量从高到低</option><option value="asc">用量从低到高</option>
+        </select></label>
+        <label><input type="checkbox" id="rankComplete"> 只看完整周期</label>
+        <button class="rank-text-button rank-more" type="button" id="rankReset">重置榜单筛选</button>
+      </div>
+      <div class="rank-scope">
+        <button class="rank-text-button" type="button" id="rankBack" hidden>‹ 返回原榜单</button>
+        <span id="rankScope" role="status"></span>
+        <span id="rankBadges"></span>
+      </div>
+      <div class="rank-summary">
+        <div><span id="rankTotalLabel">区间总 Token</span><strong id="rankTotal">—</strong></div>
+        <div><span id="rankSecondLabel">最高日用量</span><strong id="rankSecond">—</strong> <small id="rankPeakDate"></small></div>
+        <div><span id="rankThirdLabel">前 10 名占区间用量</span><strong id="rankThird">—</strong></div>
+      </div>
+      <div id="rankHeading" class="rank-row rank-columns" aria-hidden="true"></div>
+      <div id="rankRows"></div>
+      <div class="rank-footer">
+        <span id="rankPageInfo" role="status"></span>
+        <div class="rank-pagination">
+          <label>每页 <select id="rankSize"><option>10</option><option>30</option><option>50</option><option value="custom">自定义</option></select></label>
+          <label id="rankCustomSize" hidden>条数 <input type="number" min="1" max="500" id="rankSizeNumber" inputmode="numeric"></label>
+          <button class="segment" type="button" id="rankPrev" aria-label="上一页">‹</button>
+          <span id="rankPage"></span>
+          <button class="segment" type="button" id="rankNext" aria-label="下一页">›</button>
+        </div>
+      </div>
+      <dialog id="rankDetail" aria-labelledby="rankDetailTitle">
+        <button class="segment rank-close" type="button" id="rankClose" aria-label="关闭用量详情">×</button>
+        <h2 id="rankDetailTitle"></h2>
+        <p id="rankDetailScope"></p>
+        <div id="rankDetailMetrics"></div>
+        <h3>平台贡献</h3>
+        <div id="rankDetailClients"></div>
+        <div id="rankDailyDetail" hidden><h3>每日用量</h3><div id="rankDailyBars" role="img" aria-label="所选周期每日用量对比"></div></div>
+        <button class="segment" type="button" id="rankDrill">查看该周期日榜 ›</button>
+      </dialog>
+    </section>
 
     <section class="section" id="forecast-section" aria-label="今日预测">
       <div id="dailyForecast"><div class="section-head"><h2>今日预测</h2></div><p class="df-note">正在准备今日预测…</p></div>
@@ -1168,6 +1323,413 @@ var TokenGrowth = (() => {
   return __toCommonJS(growth_forecast_exports);
 })();
 /* token-growth:end */
+/* token-ranking:start */
+"use strict";
+var TokenRanking = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  // plugins/token-overview/src/ranking.js
+  var ranking_exports = {};
+  __export(ranking_exports, {
+    mountRanking: () => mountRanking,
+    rankUsage: () => rankUsage,
+    usagePeriod: () => usagePeriod
+  });
+  var TOP_COUNT = 10;
+  var METRICS = {
+    processedTokens: "\u603B Token",
+    nonCacheTokens: "\u975E\u7F13\u5B58 Token",
+    cacheReadTokens: "\u7F13\u5B58\u8BFB\u53D6"
+  };
+  var UNITS = { day: "\u65E5", week: "\u5468", month: "\u6708", year: "\u5E74" };
+  var dayDate = (date) => /* @__PURE__ */ new Date(date + "T00:00:00Z");
+  var dayKey = (date) => date.toISOString().slice(0, 10);
+  var shiftDay = (date, days) => dayKey(new Date(+dayDate(date) + days * 864e5));
+  var earlier = (a, b) => a < b ? a : b;
+  var later = (a, b) => a > b ? a : b;
+  var readMetric = (source, metric, index) => Number(source?.[metric]?.[index]) || 0;
+  var sumMetric = (source, metric, indices) => indices.reduce((sum, index) => sum + readMetric(source, metric, index), 0);
+  var shanghaiDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" });
+  function usagePeriod(day, grain) {
+    if (grain === "day") return [day, day];
+    const date = dayDate(day);
+    const year = date.getUTCFullYear();
+    const month = date.getUTCMonth();
+    if (grain === "year") return [day.slice(0, 4) + "-01-01", day.slice(0, 4) + "-12-31"];
+    if (grain === "month") return [day.slice(0, 7) + "-01", dayKey(new Date(Date.UTC(year, month + 1, 0)))];
+    const monday = shiftDay(day, -((date.getUTCDay() + 6) % 7));
+    return [monday, shiftDay(monday, 6)];
+  }
+  function rankUsage(data, { start, end, today, grain, metric, client = "all", complete, estimated = [], analysis }) {
+    const source = client === "all" ? data.dailyTotals : data.dailyClients?.[client];
+    const knownEstimates = new Set(estimated);
+    const periods = /* @__PURE__ */ new Map();
+    for (const [index, day] of data.days.entries()) {
+      if (day < start || day > end) continue;
+      const value = readMetric(source, metric, index);
+      if (value <= 0 && readMetric(source, "processedTokens", index) <= 0) continue;
+      const [from, to] = usagePeriod(day, grain);
+      if (!periods.has(from)) {
+        const inProgress = to >= today;
+        const partial = from < start || to > end;
+        if (complete && (inProgress || partial)) continue;
+        periods.set(from, {
+          from,
+          to,
+          start: later(from, start),
+          end: earlier(to, end),
+          inProgress,
+          partial,
+          estimated: false,
+          value: 0,
+          indices: []
+        });
+      }
+      const period = periods.get(from);
+      period.indices.push(index);
+      period.value += value;
+      const estimatedContribution = client === "codex" || client === "all" && readMetric(data.dailyClients?.codex, metric, index) > 0;
+      period.estimated ||= knownEstimates.has(day) && estimatedContribution;
+    }
+    const result = [...periods.values()].filter((period) => period.value > 0);
+    if (analysis) {
+      for (const period of result) {
+        const top = period.indices.map((index) => readMetric(source, metric, index)).filter((value) => value > 0).sort((a, b) => b - a).slice(0, TOP_COUNT);
+        period.topTotal = top.reduce((sum, value) => sum + value, 0);
+        period.topCount = top.length;
+      }
+      return result.reverse();
+    }
+    return result.sort((a, b) => b.value - a.value || a.from.localeCompare(b.from));
+  }
+  function mountRanking(root, { filterModel, clientName, format, compact }) {
+    const find = (id) => root.querySelector("#" + id);
+    const pick = (id, options, value) => {
+      const select = find(id);
+      const unchanged = select.options.length === options.length && options.every(([key, label], i) => select.options[i].value === key && select.options[i].text === label);
+      if (!unchanged) select.replaceChildren(...options.map(([key, label]) => new Option(label, key)));
+      select.value = value;
+    };
+    const initial = {
+      view: "rank",
+      grain: "day",
+      analysis: "month",
+      range: "report",
+      client: "report",
+      model: "all",
+      metric: "processedTokens",
+      sort: "desc",
+      complete: false,
+      page: 1,
+      pageSize: 10,
+      sizeMode: "10"
+    };
+    let settings = { ...initial };
+    let dashboard, report, viewKey, saved, selected, visiblePeriods, pages, viewGrain;
+    const dialog = find("rankDetail");
+    const toolbar = find("rankAdvanced");
+    const filters = { client: "\u5168\u90E8\u5E73\u53F0", model: "\u5168\u90E8\u6A21\u578B" };
+    const rangeBounds = () => {
+      const first = dashboard.days[0];
+      const last = dashboard.days.at(-1);
+      if (settings.range === "report") return [report.start, report.end];
+      if (settings.range === "all") return [first, last];
+      if (settings.range === "custom") return [settings.start, settings.end];
+      if (["30", "90"].includes(settings.range)) return [later(first, shiftDay(last, 1 - Number(settings.range))), last];
+      if (settings.range.startsWith("this-")) return [later(first, usagePeriod(last, settings.range.slice(5))[0]), last];
+      const [begin, finish] = usagePeriod(settings.period || last, settings.range);
+      return [later(first, begin), earlier(last, finish)];
+    };
+    const scopedClient = () => report.client !== "all" ? report.client : settings.client === "report" ? "all" : settings.client;
+    const shortDay = (day) => Number(day.slice(5, 7)) + "\u6708" + Number(day.slice(8, 10)) + "\u65E5";
+    function periodLabel(period, grain, showYear = false) {
+      const withYear = (day) => (showYear || period.from.slice(0, 4) !== period.to.slice(0, 4) ? day.slice(0, 4) + "\u5E74" : "") + shortDay(day);
+      if (grain === "day") return withYear(period.from);
+      if (grain === "week") return withYear(period.from) + " \u2013 " + withYear(period.to);
+      if (grain === "month") return period.from.slice(0, 4) + "\u5E74" + Number(period.from.slice(5, 7)) + "\u6708";
+      return period.from.slice(0, 4) + "\u5E74";
+    }
+    function updateControls(start, end, client) {
+      const rangeGrain = ["year", "month", "week"].includes(settings.range) ? settings.range : null;
+      const clients = report.client === "all" ? dashboard.clients || [] : [report.client];
+      pick("rankClient", [
+        ["report", report.client === "all" ? filters.client : clientName(report.client)],
+        ...clients.filter((id) => report.client === "all").map((id) => [id, clientName(id)])
+      ], settings.client);
+      const availableModels = [...new Set(dashboard.modelCatalog.filter((row) => client === "all" || row.client === client).map((row) => row.model))].sort();
+      if (!availableModels.includes(settings.model)) settings.model = "all";
+      pick("rankModel", [["all", filters.model], ...availableModels.map((name) => [name, name])], settings.model);
+      find("rankRange").value = settings.range;
+      find("rankSelectedPeriod").hidden = !rangeGrain;
+      find("rankDates").hidden = settings.range !== "custom";
+      if (rangeGrain) {
+        const periods = /* @__PURE__ */ new Map();
+        for (const day of dashboard.days) {
+          const [from, to] = usagePeriod(day, rangeGrain);
+          periods.set(from, periodLabel({ from, to }, rangeGrain, true));
+        }
+        const options = [...periods].reverse();
+        const [selectedPeriod] = usagePeriod(settings.period || dashboard.days.at(-1), rangeGrain);
+        pick("rankPeriod", options, selectedPeriod);
+      }
+      for (const [id, value] of [["rankStart", start], ["rankEnd", end]]) {
+        const element = find(id);
+        element.min = dashboard.days[0];
+        element.max = dashboard.days.at(-1);
+        element.value = value || "";
+      }
+      find("rankMetric").value = settings.metric;
+      find("rankSort").value = settings.sort;
+      find("rankComplete").checked = settings.complete;
+      find("rankSize").value = settings.sizeMode;
+      find("rankCustomSize").hidden = settings.sizeMode !== "custom";
+      if (document.activeElement !== find("rankSizeNumber")) find("rankSizeNumber").value = settings.pageSize;
+      find("rankBack").hidden = !saved;
+      find("rankGrains").hidden = settings.view === "analysis";
+      find("rankAnalysis").hidden = settings.view === "rank";
+      find("rankSortLabel").hidden = settings.view === "analysis";
+      root.querySelectorAll("[data-rank-setting]").forEach((button) => {
+        button.setAttribute("aria-pressed", String(settings[button.dataset.rankSetting] === button.value));
+      });
+      const advancedCount = Number(settings.model !== "all") + Number(settings.metric !== initial.metric) + Number(settings.complete) + Number(settings.view === "rank" && settings.sort === "asc");
+      find("rankMore").textContent = advancedCount ? "\u66F4\u591A\u7B5B\u9009 \xB7 " + advancedCount : "\u66F4\u591A\u7B5B\u9009";
+      const badges = [
+        ["client", settings.client === "report" ? "" : clientName(client)],
+        ["model", settings.model === "all" ? "" : settings.model],
+        ["metric", settings.metric === initial.metric ? "" : METRICS[settings.metric]],
+        ["complete", settings.complete ? "\u53EA\u770B\u5B8C\u6574\u5468\u671F" : ""],
+        ["sort", settings.view === "rank" && settings.sort === "asc" ? "\u7528\u91CF\u4ECE\u4F4E\u5230\u9AD8" : ""]
+      ];
+      find("rankBadges").replaceChildren(...badges.filter(([, label]) => label).map(([key, label]) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "rank-badge";
+        button.dataset.rankClear = key;
+        button.textContent = label + " \xD7";
+        button.setAttribute("aria-label", "\u79FB\u9664\u7B5B\u9009 " + label);
+        return button;
+      }));
+    }
+    const percent = (n, whole) => whole > 0 ? (100 * n / whole).toFixed(1) + "%" : "\u2014";
+    const bar = (n, whole) => '<span class="rank-track" aria-hidden="true"><span style="width:' + (whole > 0 ? (100 * n / whole).toFixed(2) : 0) + '%"></span></span>';
+    function render() {
+      const [start, end] = rangeBounds();
+      const client = scopedClient();
+      updateControls(start, end, client);
+      const data = filterModel(dashboard, { model: settings.model });
+      const analysis = settings.view === "analysis";
+      viewGrain = analysis ? settings.analysis : settings.grain;
+      const valid = Boolean(start && end && start <= end);
+      const ranked = valid ? rankUsage(data, {
+        start,
+        end,
+        today: shanghaiDay.format(/* @__PURE__ */ new Date()),
+        client,
+        grain: viewGrain,
+        metric: settings.metric,
+        complete: settings.complete,
+        estimated: report.estimated,
+        analysis
+      }) : [];
+      const total = ranked.reduce((value, period) => value + period.value, 0);
+      const highest = analysis ? null : ranked[0];
+      const showYear = start?.slice(0, 4) !== end?.slice(0, 4);
+      const label = METRICS[settings.metric];
+      const scope = [start + " \u81F3 " + end, client === "all" ? "\u5168\u90E8\u5E73\u53F0" : clientName(client)];
+      if (report.model !== "all") scope.push("\u62A5\u544A\u6A21\u578B " + report.model);
+      if (report.vendor !== "all") scope.push(report.vendor);
+      if (report.modelQuery.trim()) scope.push("\u6A21\u578B\u641C\u7D22 " + report.modelQuery.trim());
+      find("rankScope").textContent = valid ? scope.join(" \xB7 ") : "\u8BF7\u9009\u62E9\u6709\u6548\u7684\u5F00\u59CB\u65E5\u671F\u548C\u7ED3\u675F\u65E5\u671F";
+      find("rankTotalLabel").textContent = "\u533A\u95F4" + label;
+      find("rankTotal").textContent = ranked.length ? compact(total) : "\u2014";
+      find("rankSecondLabel").textContent = analysis ? "\u53C2\u4E0E\u5BF9\u6BD4\u7684\u5468\u671F" : "\u6700\u9AD8" + UNITS[viewGrain] + "\u7528\u91CF";
+      find("rankSecond").textContent = analysis ? format(ranked.length) : highest ? compact(highest.value) : "\u2014";
+      find("rankPeakDate").textContent = highest ? periodLabel(highest, viewGrain, showYear) : "";
+      const topCount = Math.min(ranked.length, TOP_COUNT);
+      find("rankThirdLabel").textContent = analysis ? "\u5404\u671F\u6309\u65E5\u53D6\u524D 10 \u540D" : topCount ? "\u524D " + topCount + " \u540D\u5360\u533A\u95F4\u7528\u91CF" : "\u524D 10 \u540D\u5360\u533A\u95F4\u7528\u91CF";
+      find("rankThird").textContent = analysis ? "\u6700\u591A 10 \u5929" : percent(ranked.slice(0, TOP_COUNT).reduce((sum, row) => sum + row.value, 0), total);
+      find("rankHeading").classList.toggle("rank-analysis-row", analysis);
+      find("rankHeading").innerHTML = analysis ? "<span>\u5468\u671F</span><span>\u524D 10 \u5929\u5408\u8BA1</span><span>\u524D 10 \u5929\u5360\u6BD4</span><span>\u5168\u671F\u7528\u91CF</span><span></span>" : "<span>\u540D\u6B21</span><span>\u65E5\u671F / \u5468\u671F</span><span>\u7528\u91CF\u5BF9\u6BD4</span><span>" + label + "</span><span></span>";
+      const order = !analysis && settings.sort === "asc" ? [...ranked].sort((a, b) => a.value - b.value || a.from.localeCompare(b.from)) : ranked;
+      pages = Math.max(1, Math.ceil(order.length / settings.pageSize));
+      settings.page = Math.min(settings.page, pages);
+      const offset = (settings.page - 1) * settings.pageSize;
+      visiblePeriods = order.slice(offset, offset + settings.pageSize);
+      const rows = visiblePeriods.map((period, index) => {
+        const tags = [period.inProgress ? "\u7EDF\u8BA1\u4E2D" : period.partial ? "\u90E8\u5206\u5468\u671F" : "", period.estimated ? "\u542B\u4F30\u7B97" : ""];
+        const flags = tags.filter(Boolean).map((text) => "<small>" + text + "</small>").join("");
+        const date = '<span class="rank-period">' + periodLabel(period, viewGrain, showYear) + flags + "</span>";
+        const amount = '<span class="rank-number" title="' + format(period.value) + '">' + (analysis ? compact(period.value) : format(period.value)) + "</span>";
+        const ranking = '<span class="rank-position">' + (offset + index + 1) + "</span>" + date + bar(period.value, highest?.value) + amount;
+        const comparison = date + '<span class="rank-number" title="' + format(period.topTotal) + '">' + compact(period.topTotal) + '</span><span class="rank-share">' + bar(period.topTotal, period.value) + percent(period.topTotal, period.value) + "</span>" + amount;
+        return '<button type="button" class="rank-row' + (analysis ? " rank-analysis-row" : "") + '" data-rank-row="' + index + '" title="' + period.start + (period.start === period.end ? "" : " \u81F3 " + period.end) + '">' + (analysis ? comparison : ranking) + '<span class="rank-arrow" aria-hidden="true">\u203A</span></button>';
+      });
+      find("rankRows").innerHTML = rows.join("") || '<p class="empty-cell">\u5F53\u524D\u8303\u56F4\u6CA1\u6709\u53EF\u6392\u540D\u7684\u7528\u91CF\u3002</p>';
+      find("rankPageInfo").textContent = visiblePeriods.length ? "\u663E\u793A " + (offset + 1) + "\u2013" + (offset + visiblePeriods.length) + " \u9879 \xB7 \u5171 " + order.length + " \u9879" : "\u5171 0 \u9879";
+      find("rankPrev").disabled = settings.page <= 1;
+      find("rankNext").disabled = settings.page >= pages;
+      find("rankPage").textContent = settings.page + " / " + pages;
+    }
+    function drill(period) {
+      saved = { ...settings };
+      settings = { ...settings, view: "rank", grain: "day", range: "custom", start: period.start, end: period.end, page: 1 };
+      if (dialog.open) dialog.close();
+      render();
+      find("rankBack").focus({ preventScroll: true });
+    }
+    function openDetail(period, trigger) {
+      selected = trigger;
+      const data = filterModel(dashboard, { model: settings.model });
+      const client = scopedClient();
+      const source = client === "all" ? data.dailyTotals : data.dailyClients?.[client];
+      const sum = (metric) => sumMetric(source, metric, period.indices);
+      const total = sum("processedTokens");
+      find("rankDetailTitle").textContent = periodLabel(period, viewGrain, true);
+      find("rankDetailScope").textContent = period.start + (period.start === period.end ? "" : " \u81F3 " + period.end) + (period.inProgress ? " \xB7 \u7EDF\u8BA1\u4E2D" : "") + (period.estimated ? " \xB7 \u542B\u4F30\u7B97" : "") + (settings.model === "all" ? "" : " \xB7 " + settings.model);
+      find("rankDetailMetrics").innerHTML = Object.entries({ ...METRICS, calls: "\u6A21\u578B\u8C03\u7528" }).map(([metric, label]) => "<div><span>" + label + "</span><strong>" + format(sum(metric)) + "</strong></div>").join("");
+      const platforms = (client === "all" ? Object.keys(data.dailyClients || {}) : [client]).map((id) => ({ id, value: sumMetric(data.dailyClients?.[id], "processedTokens", period.indices) })).filter((item) => item.value > 0).sort((a, b) => b.value - a.value);
+      find("rankDetailClients").replaceChildren(...platforms.map(({ id, value }) => {
+        const row = document.createElement("div");
+        row.className = "rank-detail-row";
+        const name = document.createElement("span");
+        name.textContent = clientName(id);
+        row.innerHTML = bar(value, total) + "<strong>" + format(value) + "</strong>";
+        row.prepend(name);
+        return row;
+      }));
+      find("rankDailyDetail").hidden = viewGrain === "day";
+      if (viewGrain !== "day") {
+        const daily = new Map(period.indices.map((index) => [data.days[index], readMetric(source, settings.metric, index)]));
+        const peak = Math.max(1, ...daily.values());
+        const bars = [];
+        for (let day = period.start; day <= period.end; day = shiftDay(day, 1)) {
+          const amount = daily.get(day);
+          const column = document.createElement("span");
+          column.title = day + (amount === void 0 ? " \xB7 \u65E0\u8BB0\u5F55" : " \xB7 " + format(amount) + " Token");
+          column.style.height = Math.max(4, (amount || 0) / peak * 100) + "%";
+          if (amount === void 0) column.className = "rank-no-data";
+          bars.push(column);
+        }
+        find("rankDailyBars").replaceChildren(...bars);
+      }
+      find("rankDrill").hidden = viewGrain === "day";
+      find("rankDrill").onclick = () => drill(period);
+      dialog.showModal();
+    }
+    function change(key, value) {
+      if (key === "client") settings.model = "all";
+      if (key === "range") {
+        if (value === "custom") [settings.start, settings.end] = rangeBounds();
+        settings.period = null;
+        saved = null;
+      }
+      settings[key] = value;
+      settings.page = 1;
+      render();
+    }
+    for (const [id, key] of Object.entries({
+      rankClient: "client",
+      rankModel: "model",
+      rankRange: "range",
+      rankPeriod: "period",
+      rankStart: "start",
+      rankEnd: "end",
+      rankMetric: "metric",
+      rankSort: "sort",
+      rankComplete: "complete"
+    })) {
+      find(id).addEventListener("change", (event) => change(key, event.target.type === "checkbox" ? event.target.checked : event.target.value));
+    }
+    root.addEventListener("click", (event) => {
+      const button = event.target.closest("button");
+      if (!button) return;
+      if (button.dataset.rankSetting) change(button.dataset.rankSetting, button.value);
+      if (button.dataset.rankClear) change(button.dataset.rankClear, initial[button.dataset.rankClear]);
+      if (button.dataset.rankRow !== void 0) {
+        const row = visiblePeriods[Number(button.dataset.rankRow)];
+        if (settings.view === "analysis") {
+          selected = button;
+          drill(row);
+        } else openDetail(row, button);
+      }
+    });
+    find("rankMore").addEventListener("click", (event) => {
+      toolbar.hidden = !toolbar.hidden;
+      event.target.setAttribute("aria-expanded", String(!toolbar.hidden));
+    });
+    find("rankReset").addEventListener("click", () => {
+      settings = {
+        ...initial,
+        view: settings.view,
+        grain: settings.grain,
+        analysis: settings.analysis,
+        pageSize: settings.pageSize,
+        sizeMode: settings.sizeMode
+      };
+      saved = null;
+      render();
+    });
+    find("rankBack").addEventListener("click", () => {
+      const row = selected?.dataset.rankRow;
+      settings = saved;
+      saved = null;
+      render();
+      if (row !== void 0) root.querySelector('[data-rank-row="' + row + '"]')?.focus({ preventScroll: true });
+    });
+    find("rankSize").addEventListener("change", ({ target }) => {
+      settings.sizeMode = target.value;
+      if (settings.sizeMode === "custom") {
+        render();
+        find("rankSizeNumber").focus();
+      } else change("pageSize", Number(target.value));
+    });
+    find("rankSizeNumber").addEventListener("input", ({ target }) => {
+      if (target.valueAsNumber >= 1 && target.valueAsNumber <= 500 && Number.isInteger(target.valueAsNumber)) change("pageSize", target.valueAsNumber);
+    });
+    for (const [id, step] of [["rankPrev", -1], ["rankNext", 1]]) {
+      find(id).addEventListener("click", () => {
+        settings.page += step;
+        render();
+        if (settings.page === 1 || settings.page === pages) find(step > 0 ? "rankPrev" : "rankNext").focus({ preventScroll: true });
+      });
+    }
+    find("rankClose").addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => {
+      if (selected?.isConnected && !saved) selected.focus({ preventScroll: true });
+    });
+    return {
+      refresh(data, currentReport) {
+        const nextKey = [currentReport.start, currentReport.end, currentReport.client, currentReport.model, currentReport.vendor, currentReport.modelQuery].join("|");
+        if (viewKey !== nextKey) {
+          if (report?.client !== currentReport.client) settings.client = "report";
+          settings.page = 1;
+          viewKey = nextKey;
+        }
+        dashboard = data;
+        report = currentReport;
+        render();
+      }
+    };
+  }
+  return __toCommonJS(ranking_exports);
+})();
+/* token-ranking:end */
     let BASE_DATA = TokenModels.normalizeDashboard(window.__TOKSCALE_DATA__);
     let DATA = BASE_DATA;
     const METRIC_KEYS = [
@@ -1187,6 +1749,7 @@ var TokenGrowth = (() => {
     const CLIENT_NAMES = { dsh: 'DSH', codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', zcode: 'Zcode', workbuddy: 'WorkBuddy' };
     const state = { start: '', end: '', client: 'all', grain: 'day', momentumView: 'trend', momentumWindow: 7, showAllModels: false, modelView: 'summary', modelMetric: 'tokens', tokenStack: 'type', costStack: 'client', cumulativeMetric: 'processedTokens', composition: 'client', calendarMetric: 'processedTokens', focusedMilestone: null, modelQuery: '', vendor: 'all', model: 'all' };
     const TOP_MODEL_STACK = 12;
+    let usageRanking;
     let tokenChart;
     let costChart;
     const pickerChoices = { vendor: [], model: [] };
@@ -2712,6 +3275,7 @@ var TokenGrowth = (() => {
       renderModelTable(indices);
       renderPricingTable();
       renderAnalytics(indices);
+      usageRanking?.refresh(DATA, { ...state, estimated: journeyEstimates() });
       if (!indices.length) setNotice('当前日期范围没有数据，请调整开始或结束日期。');
       else if (!(DATA?.meta?.report?.warnings || []).length) setNotice('');
     }
@@ -2755,6 +3319,9 @@ var TokenGrowth = (() => {
       document.getElementById('asOf').textContent = `数据截止 ${String(generated).slice(0, 10)} · ${timezone}`;
       renderFilters();
       renderMethodology();
+      usageRanking = TokenRanking.mountRanking(document.getElementById('ranking-section'), {
+        filterModel: TokenModels.filterDashboard, clientName, format: fmtInt, compact: fmtCompactCn,
+      });
       document.getElementById('momentumWindow').addEventListener('input', (event) => {
         state.momentumWindow = Number(event.target.value);
         renderMomentum(activeIndices());
