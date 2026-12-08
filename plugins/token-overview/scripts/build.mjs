@@ -32,3 +32,10 @@ const growth = await build({ entryPoints: [fileURLToPath(new URL('../src/growth-
 const reportWithModels = await readFile(page, 'utf8')
 await writeFile(page, reportWithModels.replace(/\/\* token-growth:start \*\/[\s\S]*?\/\* token-growth:end \*\//,
   () => '/* token-growth:start */\n' + growth.outputFiles[0].text + '/* token-growth:end */'), 'utf8')
+
+
+const ranking = await build({ entryPoints: [fileURLToPath(new URL('../src/ranking.js', import.meta.url))],
+  bundle: true, format: 'iife', globalName: 'TokenRanking', target: 'es2022', write: false, legalComments: 'none' })
+const reportWithGrowth = await readFile(page, 'utf8')
+await writeFile(page, reportWithGrowth.replace(/\/\* token-ranking:start \*\/[\s\S]*?\/\* token-ranking:end \*\//,
+  () => '/* token-ranking:start */\n' + ranking.outputFiles[0].text + '/* token-ranking:end */'), 'utf8')
