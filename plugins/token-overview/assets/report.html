@@ -422,10 +422,10 @@
     #rankTable .rank-period { width: 24%; text-align: left; white-space: normal; }
     #rankTable .rank-bar-title { text-align: left; }
     #rankTable .rank-driver { width: 17%; text-align: left; }
-    #rankTable .rank-top { width: 15%; }
+    #rankTable .rank-progress { width: 15%; }
     #rankTable .rank-amount { width: 15%; font-variant-numeric: tabular-nums; }
     #rankTable .rank-record:hover, #rankTable .rank-record.is-expanded { background: #f7fbff; }
-    #rankTable .rank-top small { color: var(--muted-strong); display: inline-block; margin-left: 5px; font-size: 10px; }
+    #rankTable .rank-progress small { color: var(--muted-strong); display: inline-block; margin-left: 5px; font-size: 10px; }
     #rankTable .rank-bar { height: 4px; max-width: 100%; border-radius: 4px; opacity: .82; }
     .rank-date { border: 0; background: none; padding: 3px 0; color: var(--text); font: inherit; font-weight: 650; cursor: pointer; }
     .rank-date:hover, #rankBack { color: #1769ac; }
@@ -452,9 +452,9 @@
       #rankTable .rank-place { width: 32px; }
       #rankTable .rank-period { width: 34%; }
       #rankTable .rank-amount { width: 25%; }
-      #rankTable.rank-month .rank-top { width: 27%; }
+      #rankTable.rank-month .rank-progress { width: 27%; }
       #rankTable .rank-driver { display: none; }
-      #rankTable .rank-top small { display: block; margin-left: 0; }
+      #rankTable .rank-progress small { display: block; margin-left: 0; }
       .rank-details > td { padding-left: 29px !important; }
     }
     @media (max-width: 480px) {
@@ -584,14 +584,6 @@
 
     <section class="section">
       <div class="section-head">
-        <h2>月度汇总</h2>
-        <div class="section-meta">当前日期筛选内的月度切片</div>
-      </div>
-      <div class="table-wrap"><table id="monthlyTable"></table></div>
-    </section>
-
-    <section class="section">
-      <div class="section-head">
         <h2>模型与费用</h2>
         <div class="section-meta">
           <div class="segment-group" id="modelViewFilters" aria-label="模型表视图">
@@ -682,8 +674,8 @@
           <th scope="col" class="rank-period" id="rankPeriodColumn">日期</th>
           <th scope="col" class="rank-bar-cell rank-bar-title">用量对比</th>
           <th scope="col" class="rank-driver" id="rankSourceColumn">主要平台</th>
-          <th scope="col" class="rank-top" id="rankTopColumn" hidden>前 10 天</th>
-          <th scope="col" class="rank-amount">总 Token</th>
+          <th scope="col" class="rank-progress" id="rankProgressColumn" aria-sort="descending" title="按各月从月初至同一日的累计 Token 排名" hidden></th>
+          <th scope="col" class="rank-amount" id="rankAmountColumn">总 Token</th>
         </tr></thead>
         <tbody id="rankRows"></tbody>
       </table>
@@ -1304,7 +1296,6 @@ var TokenRanking = (() => {
     rankUsage: () => rankUsage,
     usagePeriod: () => usagePeriod
   });
-  var TOP_DAYS = 10;
   var TOKEN = "processedTokens";
   var UNIT = { day: "\u65E5", week: "\u5468", month: "\u6708" };
   var PERIOD_COUNT = { day: " \u4E2A\u65E5\u671F", week: " \u4E2A\u81EA\u7136\u5468", month: " \u4E2A\u6708\u4EFD" };
@@ -1322,39 +1313,45 @@ var TokenRanking = (() => {
     date.setUTCDate(date.getUTCDate() + 6);
     return [start, dayKey(date)];
   }
+  function rankingWindow(from, to, grain, start, end, today) {
+    const sameDay = grain === "month" ? from.slice(0, 8) + today.slice(8) : to;
+    const cutoff = sameDay < to ? sameDay : to;
+    return { start: from < start ? start : from, end: cutoff > end ? end : cutoff, partial: from < start || cutoff > end };
+  }
   function rankUsage(data, { start, end, today, grain, client = "all", estimated = [] }) {
     const source = client === "all" ? data.dailyTotals : data.dailyClients?.[client];
     const estimates = new Set(estimated);
     const months = grain === "month";
     const periods = /* @__PURE__ */ new Map();
     for (const [index, day] of data.days.entries()) {
-      if (day < start || day > end) continue;
+      if (day < start || day > end || months && day > today) continue;
       const value = read(source, TOKEN, index);
       if (value <= 0) continue;
       const [from, to] = usagePeriod(day, grain);
-      if (!periods.has(from)) periods.set(from, {
-        from,
-        to,
-        start: from < start ? start : from,
-        end: to > end ? end : to,
-        inProgress: to >= today && end >= today,
-        partial: from < start || to > end,
-        estimated: false,
-        value: 0,
-        indices: []
-      });
+      if (!periods.has(from)) {
+        const window = rankingWindow(from, to, grain, start, end, today);
+        if (window.start > window.end) continue;
+        periods.set(from, {
+          from,
+          to,
+          ...window,
+          inProgress: to >= today && end >= today,
+          estimated: false,
+          value: 0,
+          indices: [],
+          monthTotal: 0
+        });
+      }
       const row = periods.get(from);
+      if (months) {
+        row.monthTotal += value;
+        if (day > row.end) continue;
+      }
       row.indices.push(index);
       row.value += value;
       row.estimated ||= estimates.has(day) && (client === "codex" || client === "all" && read(data.dailyClients?.codex, TOKEN, index) > 0);
     }
-    const rows = [...periods.values()];
-    if (months) for (const row of rows) {
-      const days = row.indices.map((index) => read(source, TOKEN, index)).sort((a, b) => b - a).slice(0, TOP_DAYS);
-      row.topTotal = days.reduce((sum, value) => sum + value, 0);
-      row.topCount = days.length;
-    }
-    return rows.sort((a, b) => b.value - a.value || a.from.localeCompare(b.from));
+    return [...periods.values()].sort((a, b) => b.value - a.value || a.from.localeCompare(b.from));
   }
   function mountRanking(root, { clientName, clientColor, format, compact, escapeHtml }) {
     const find = (id) => root.querySelector("#" + id);
@@ -1391,12 +1388,12 @@ var TokenRanking = (() => {
       return '<tr class="rank-details" id="rank-detail-' + period.from + '"><td colspan="' + columns + '"><div>' + items + "</div>" + (contributions ? '<div class="rank-contributions">' + contributions + "</div>" : "") + "</td></tr>";
     }
     function render() {
-      const start = drill?.period.start || report.start;
-      const end = drill?.period.end || report.end;
+      const { today } = report;
+      const { start, end } = drill ? rankingWindow(drill.period.from, drill.period.to, drill.grain, report.start, report.end, today) : report;
       const month = grain === "month";
       const day = grain === "day";
       const allClients = report.client === "all";
-      const ranked = rankUsage(dashboard, { start, end, grain, today: shanghaiDay.format(/* @__PURE__ */ new Date()), client: report.client, estimated: report.estimated });
+      const ranked = rankUsage(dashboard, { start, end, grain, today, client: report.client, estimated: report.estimated });
       const highest = ranked[0]?.value || 0;
       pageCount = Math.max(1, Math.ceil(ranked.length / size));
       page = Math.min(page, pageCount);
@@ -1415,7 +1412,9 @@ var TokenRanking = (() => {
       find("rankTable").classList.toggle("rank-month", month);
       find("rankPeriodColumn").textContent = day ? "\u65E5\u671F" : month ? "\u6708\u4EFD" : "\u81EA\u7136\u5468";
       find("rankSourceColumn").textContent = allClients ? "\u4E3B\u8981\u5E73\u53F0" : "\u7F13\u5B58\u8BFB\u53D6\u5360\u6BD4";
-      find("rankTopColumn").hidden = !month;
+      find("rankProgressColumn").hidden = !month;
+      find("rankProgressColumn").textContent = "\u622A\u81F3 " + Number(today.slice(8)) + " \u65E5";
+      find("rankAmountColumn").textContent = month ? "\u6708\u5185\u603B Token" : "\u603B Token";
       const showYear = start.slice(0, 4) !== end.slice(0, 4);
       const rows = visible.map((period, index) => {
         const platforms = clientRows(period);
@@ -1428,8 +1427,8 @@ var TokenRanking = (() => {
         const flags = [period.inProgress ? "\u7EDF\u8BA1\u4E2D" : period.partial ? "\u90E8\u5206\u5468\u671F" : "", period.estimated ? "\u542B\u4F30\u7B97" : ""].filter(Boolean).map((label) => '<span class="rank-muted">' + label + "</span>").join("");
         const attributes = day ? ' aria-expanded="' + expandedRow + '"' : ' aria-label="\u67E5\u770B ' + title(period, grain, showYear) + ' \u65E5\u699C"';
         const date = '<button type="button" class="rank-date" data-rank-row="' + index + '"' + attributes + ">" + title(period, grain, showYear) + chevron + "</button>" + flags;
-        const top = month ? '<td class="rank-top">' + amount(period.topTotal) + "<small>" + (period.topCount < TOP_DAYS ? period.topCount + " \u5929 \xB7 " : "") + percent(period.topTotal, period.value) + "</small></td>" : "";
-        return '<tr class="rank-record' + (expandedRow ? " is-expanded" : "") + '"><td class="rank-place">' + (offset + index + 1) + '</td><td class="rank-period">' + date + '</td><td class="rank-bar-cell">' + bar(period.value, highest) + '</td><td class="rank-driver">' + (allClients ? leader : percent(cached, input)) + "</td>" + top + '<td class="cell-primary rank-amount">' + amount(period.value) + "</td></tr>" + (expandedRow ? details(period, platforms, month ? 6 : 5) : "");
+        const progress = month ? '<td class="rank-progress">' + amount(period.value) + '<small title="\u5360\u6240\u9009\u8303\u56F4\u5185\u8BE5\u6708\u603B Token \u7684\u6BD4\u4F8B">' + percent(period.value, period.monthTotal) + "</small></td>" : "";
+        return '<tr class="rank-record' + (expandedRow ? " is-expanded" : "") + '"><td class="rank-place">' + (offset + index + 1) + '</td><td class="rank-period">' + date + '</td><td class="rank-bar-cell">' + bar(period.value, highest) + '</td><td class="rank-driver">' + (allClients ? leader : percent(cached, input)) + "</td>" + progress + '<td class="cell-primary rank-amount">' + amount(month ? period.monthTotal : period.value) + "</td></tr>" + (expandedRow ? details(period, platforms, month ? 6 : 5) : "");
       });
       tableBody.innerHTML = rows.join("") || '<tr><td colspan="' + (month ? 6 : 5) + '" class="empty-cell">\u5F53\u524D\u7B5B\u9009\u8303\u56F4\u6CA1\u6709\u7528\u91CF\u8BB0\u5F55</td></tr>';
       find("rankPageInfo").textContent = visible.length ? offset + 1 + "\u2013" + (offset + visible.length) + " / " + ranked.length + PERIOD_COUNT[grain] : "";
@@ -1520,8 +1519,9 @@ var TokenRanking = (() => {
     });
     return {
       refresh(data, scope) {
+        const today = shanghaiDay.format(/* @__PURE__ */ new Date());
         const next = JSON.stringify([scope.start, scope.end, scope.client, scope.model, scope.vendor, scope.modelQuery]);
-        if (next === scopeKey && data === dashboard) return;
+        if (next === scopeKey && data === dashboard && today === report.today) return;
         if (next !== scopeKey) {
           grain = drill?.grain || grain;
           drill = null;
@@ -1530,7 +1530,7 @@ var TokenRanking = (() => {
         }
         scopeKey = next;
         dashboard = data;
-        report = scope;
+        report = { ...scope, today };
         render();
       }
     };
@@ -2070,28 +2070,6 @@ var TokenRanking = (() => {
         : (state.client === 'all' ? '按平台堆叠' : `${clientName(state.client)} 单平台`);
       const peak = labels.map((label, index) => ({ label, value: series.reduce((total, item) => total + number(buckets.get(label)[item.id]), 0) })).sort((a, b) => b.value - a.value)[0];
       document.getElementById('costCaption').textContent = peak ? `${peak.label} · 峰值 ${fmtUsd(peak.value)}` : '当前筛选范围没有费用数据';
-    }
-
-    function renderMonthlyTable(indices) {
-      const clients = state.client === 'all' ? sortedClients() : [state.client];
-      const rows = [];
-      for (const client of clients) {
-        const source = sourceForClient(client);
-        const months = new Map();
-        for (const index of indices) {
-          const month = DATA.days[index].slice(0, 7);
-          if (!months.has(month)) months.set(month, Object.fromEntries(METRIC_KEYS.map((key) => [key, 0])));
-          for (const key of METRIC_KEYS) months.get(month)[key] += number(source[key]?.[index]);
-        }
-        for (const [month, totals] of months) if (totals.processedTokens > 0) rows.push({ month, client, totals });
-      }
-      rows.sort((a, b) => a.month.localeCompare(b.month) || a.client.localeCompare(b.client));
-      let body = rows.map((row) => {
-        const cache = row.totals.cacheReadTokens + row.totals.cacheWriteTokens;
-        return `<tr><td class="cell-primary">${escapeHtml(row.month)}</td><td>${escapeHtml(clientName(row.client))}</td><td>${fmtInt(row.totals.processedTokens)}</td><td>${fmtUsd(row.totals.cost)}</td><td>${fmtInt(row.totals.calls)}</td><td>${fmtInt(row.totals.outputTokens)}</td><td>${fmtPct(row.totals.processedTokens ? cache / row.totals.processedTokens : 0)}</td></tr>`;
-      }).join('');
-      if (!body) body = '<tr><td class="empty-cell" colspan="7">当前筛选范围没有月度数据</td></tr>';
-      document.getElementById('monthlyTable').innerHTML = `<thead><tr><th>月份</th><th>平台</th><th>Token</th><th>费用</th><th>调用</th><th>输出</th><th>缓存命中</th></tr></thead><tbody>${body}</tbody>`;
     }
 
     function renderModelTable(indices) {
@@ -3068,6 +3046,10 @@ var TokenRanking = (() => {
       renderLifecycle(indices);
     }
 
+    function refreshRanking() {
+      usageRanking?.refresh(DATA, { ...state, estimated: journeyEstimates() });
+    }
+
     function renderAll() {
       window.TokenDailyForecast?.setClient(state.client);
       if (!DATA || !window.Chart) return;
@@ -3079,11 +3061,10 @@ var TokenRanking = (() => {
       renderTokenChart(indices);
       renderCacheChart(indices);
       renderCostChart(indices);
-      renderMonthlyTable(indices);
       renderModelTable(indices);
       renderPricingTable();
       renderAnalytics(indices);
-      usageRanking?.refresh(DATA, { ...state, estimated: journeyEstimates() });
+      refreshRanking();
       if (!indices.length) setNotice('当前日期范围没有数据，请调整开始或结束日期。');
       else if (!(DATA?.meta?.report?.warnings || []).length) setNotice('');
     }
@@ -3207,6 +3188,7 @@ var TokenRanking = (() => {
     let reportPollBusy = false;
     async function refreshReportData() {
       if (reportPollBusy || document.hidden) return;
+      refreshRanking();
       reportPollBusy = true;
       try {
         const response = await fetch('/plugins/token-overview/api/report-data', { cache: 'no-store' });

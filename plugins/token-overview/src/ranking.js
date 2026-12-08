@@ -1,4 +1,3 @@
-const TOP_DAYS = 10
 const TOKEN = 'processedTokens'
 const UNIT = { day: '日', week: '周', month: '月' }
 const PERIOD_COUNT = { day: ' 个日期', week: ' 个自然周', month: ' 个月份' }
@@ -18,35 +17,42 @@ export function usagePeriod(day, grain) {
   return [start, dayKey(date)]
 }
 
+function rankingWindow(from, to, grain, start, end, today) {
+  const sameDay = grain === 'month' ? from.slice(0, 8) + today.slice(8) : to
+  const cutoff = sameDay < to ? sameDay : to
+  return { start: from < start ? start : from, end: cutoff > end ? end : cutoff, partial: from < start || cutoff > end }
+}
+
 export function rankUsage(data, { start, end, today, grain, client = 'all', estimated = [] }) {
   const source = client === 'all' ? data.dailyTotals : data.dailyClients?.[client]
   const estimates = new Set(estimated)
   const months = grain === 'month'
   const periods = new Map()
   for (const [index, day] of data.days.entries()) {
-    if (day < start || day > end) continue
+    if (day < start || day > end || (months && day > today)) continue
     const value = read(source, TOKEN, index)
     if (value <= 0) continue
     const [from, to] = usagePeriod(day, grain)
-    if (!periods.has(from)) periods.set(from, {
-      from, to, start: from < start ? start : from, end: to > end ? end : to,
-      inProgress: to >= today && end >= today, partial: from < start || to > end,
-      estimated: false, value: 0, indices: [],
-    })
+    if (!periods.has(from)) {
+      const window = rankingWindow(from, to, grain, start, end, today)
+      if (window.start > window.end) continue
+      periods.set(from, {
+        from, to, ...window, inProgress: to >= today && end >= today,
+        estimated: false, value: 0, indices: [], monthTotal: 0,
+      })
+    }
     const row = periods.get(from)
+    if (months) {
+      row.monthTotal += value
+      if (day > row.end) continue
+    }
     row.indices.push(index)
     row.value += value
     row.estimated ||= estimates.has(day) && (
       client === 'codex' || (client === 'all' && read(data.dailyClients?.codex, TOKEN, index) > 0)
     )
   }
-  const rows = [...periods.values()]
-  if (months) for (const row of rows) {
-    const days = row.indices.map(index => read(source, TOKEN, index)).sort((a, b) => b - a).slice(0, TOP_DAYS)
-    row.topTotal = days.reduce((sum, value) => sum + value, 0)
-    row.topCount = days.length
-  }
-  return rows.sort((a, b) => b.value - a.value || a.from.localeCompare(b.from))
+  return [...periods.values()].sort((a, b) => b.value - a.value || a.from.localeCompare(b.from))
 }
 
 export function mountRanking(root, { clientName, clientColor, format, compact, escapeHtml }) {
@@ -91,12 +97,14 @@ export function mountRanking(root, { clientName, clientColor, format, compact, e
   }
 
   function render() {
-    const start = drill?.period.start || report.start
-    const end = drill?.period.end || report.end
+    const { today } = report
+    const { start, end } = drill
+      ? rankingWindow(drill.period.from, drill.period.to, drill.grain, report.start, report.end, today)
+      : report
     const month = grain === 'month'
     const day = grain === 'day'
     const allClients = report.client === 'all'
-    const ranked = rankUsage(dashboard, { start, end, grain, today: shanghaiDay.format(new Date()), client: report.client, estimated: report.estimated })
+    const ranked = rankUsage(dashboard, { start, end, grain, today, client: report.client, estimated: report.estimated })
     const highest = ranked[0]?.value || 0
     pageCount = Math.max(1, Math.ceil(ranked.length / size))
     page = Math.min(page, pageCount)
@@ -115,7 +123,9 @@ export function mountRanking(root, { clientName, clientColor, format, compact, e
     find('rankTable').classList.toggle('rank-month', month)
     find('rankPeriodColumn').textContent = day ? '日期' : month ? '月份' : '自然周'
     find('rankSourceColumn').textContent = allClients ? '主要平台' : '缓存读取占比'
-    find('rankTopColumn').hidden = !month
+    find('rankProgressColumn').hidden = !month
+    find('rankProgressColumn').textContent = '截至 ' + Number(today.slice(8)) + ' 日'
+    find('rankAmountColumn').textContent = month ? '月内总 Token' : '总 Token'
     const showYear = start.slice(0, 4) !== end.slice(0, 4)
     const rows = visible.map((period, index) => {
       const platforms = clientRows(period)
@@ -131,12 +141,12 @@ export function mountRanking(root, { clientName, clientColor, format, compact, e
       const attributes = day ? ' aria-expanded="' + expandedRow + '"' : ' aria-label="查看 ' + title(period, grain, showYear) + ' 日榜"'
       const date = '<button type="button" class="rank-date" data-rank-row="' + index + '"' + attributes + '>' +
         title(period, grain, showYear) + chevron + '</button>' + flags
-      const top = month ? '<td class="rank-top">' + amount(period.topTotal) + '<small>' +
-        (period.topCount < TOP_DAYS ? period.topCount + ' 天 · ' : '') + percent(period.topTotal, period.value) + '</small></td>' : ''
+      const progress = month ? '<td class="rank-progress">' + amount(period.value) +
+        '<small title="占所选范围内该月总 Token 的比例">' + percent(period.value, period.monthTotal) + '</small></td>' : ''
       return '<tr class="rank-record' + (expandedRow ? ' is-expanded' : '') + '"><td class="rank-place">' + (offset + index + 1) +
         '</td><td class="rank-period">' + date + '</td><td class="rank-bar-cell">' + bar(period.value, highest) +
-        '</td><td class="rank-driver">' + (allClients ? leader : percent(cached, input)) + '</td>' + top +
-        '<td class="cell-primary rank-amount">' + amount(period.value) + '</td></tr>' +
+        '</td><td class="rank-driver">' + (allClients ? leader : percent(cached, input)) + '</td>' + progress +
+        '<td class="cell-primary rank-amount">' + amount(month ? period.monthTotal : period.value) + '</td></tr>' +
         (expandedRow ? details(period, platforms, month ? 6 : 5) : '')
     })
     tableBody.innerHTML = rows.join('') || '<tr><td colspan="' + (month ? 6 : 5) + '" class="empty-cell">当前筛选范围没有用量记录</td></tr>'
@@ -231,8 +241,9 @@ export function mountRanking(root, { clientName, clientColor, format, compact, e
 
   return {
     refresh(data, scope) {
+      const today = shanghaiDay.format(new Date())
       const next = JSON.stringify([scope.start, scope.end, scope.client, scope.model, scope.vendor, scope.modelQuery])
-      if (next === scopeKey && data === dashboard) return
+      if (next === scopeKey && data === dashboard && today === report.today) return
       if (next !== scopeKey) {
         grain = drill?.grain || grain
         drill = null
@@ -241,7 +252,7 @@ export function mountRanking(root, { clientName, clientColor, format, compact, e
       }
       scopeKey = next
       dashboard = data
-      report = scope
+      report = { ...scope, today }
       render()
     },
   }
