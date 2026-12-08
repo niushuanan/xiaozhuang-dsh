@@ -6,9 +6,7 @@ The shared collector requires Tokscale 4.24.0 or later in the 4.x series and res
 
 ## Usage ranking
 
-The detailed report ranks observed usage by day, Shanghai calendar week (Monday–Sunday), or month. It follows the report's date, platform, and model scope by default. The section can choose its own date range and narrow platform or model without reloading the report. More filters select processed, non-cache, or cached tokens, change sorting, and exclude partial or current periods. Page size supports 10, 30, 50, and custom counts.
-
-Period analysis compares the sum and share of each period's ten busiest days. A ranking row opens usage and platform details. Drilling into daily ranks and returning restores the original scope and page. The leaderboard reads the existing daily snapshot and marks incomplete periods and applicable Codex estimates.
+Day, Shanghai calendar week, and month rankings share the report's existing date, platform, and model filters. The monthly list shows the share from its ten highest-usage days. Week and month dates open the corresponding daily ranking, and returning restores the original page. Open a day for exact totals, cache and call figures, and platform contributions. Use 10, 30, 50, or a custom number of rows per page.
 
 ## Models and filters
 
