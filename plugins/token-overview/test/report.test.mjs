@@ -130,6 +130,61 @@ test('model chart combines the same model across platforms without losing tokens
   assert.equal(result.cost, 6)
 })
 
+test('Token consumption replaces today with the latest measured types in the forecast', async () => {
+  const page = await readFile(new URL('../assets/report.html', import.meta.url), 'utf8')
+  const source = page.match(/<script>\s*([\s\S]*?)<\/script>/)[1]
+  const data = {
+    days: ['2026-12-08', '2026-12-09'],
+    meta: { generatedAt: '2026-12-09T11:37:00Z' },
+    dailyTotals: { inputTokens: [50, 45], cacheReadTokens: [500, 400], cacheWriteTokens: [5, 0], outputTokens: [10, 5] },
+    dailyClients: { codex: { inputTokens: [40, 30], cacheReadTokens: [480, 300], cacheWriteTokens: [3, 0], outputTokens: [8, 4] } },
+  }
+  const payload = {
+    date: data.days.at(-1),
+    generatedAt: Date.parse('2026-12-09T12:30:00Z'),
+    forecasts: {
+      all: { actual: 920, actualByType: { inputTokens: 60, cacheReadTokens: 844, cacheWriteTokens: 4, outputTokens: 12 } },
+      codex: { actual: 640, actualByType: { inputTokens: 40, cacheReadTokens: 590, cacheWriteTokens: 2, outputTokens: 8 } },
+    },
+  }
+  const fields = {}
+  let receiveForecast
+  class FixedDate extends Date {
+    constructor(value = payload.generatedAt) { super(value) }
+  }
+  class Chart {
+    constructor(canvas, { data }) { this.data = data }
+    destroy() {}
+  }
+  const views = runInNewContext(source + `
+    window.Chart = Chart;
+    state.start = DATA.days[0]; state.end = DATA.days.at(-1);
+    const indices = activeIndices();
+    const series = () => tokenChart.data.datasets.map(row => row.data);
+    renderTokenChart(indices);
+    const before = series();
+    receive(payload);
+    const after = series();
+    const chartCaption = document.getElementById('tokenCaption').textContent;
+    state.client = 'codex'; state.grain = 'week';
+    renderTokenChart(indices);
+    const platformWeek = series();
+    state.modelQuery = 'gpt';
+    renderTokenChart(indices);
+    JSON.stringify({ before, after, chartCaption, platformWeek, filteredWeek: series() });`, {
+    window: { __TOKSCALE_DATA__: data, TokenDailyForecast: { start(callback) { receiveForecast = callback } }, addEventListener() {} },
+    document: { getElementById: id => fields[id] ||= { classList: { toggle() {} } }, querySelector: () => null },
+    setInterval: () => 1, clearInterval() {}, Intl, Date: FixedDate, Chart, payload,
+    receive: snapshot => receiveForecast?.(snapshot),
+  })
+  const result = JSON.parse(views)
+  assert.deepEqual(result.before, [[50, 45], [500, 400], [5, 0], [10, 5]])
+  assert.deepEqual(result.after, [[50, 60], [500, 844], [5, 4], [10, 12]])
+  assert.match(result.chartCaption, /今天截至 20:30 · 920 Token/)
+  assert.deepEqual(result.platformWeek, [[80], [1070], [5], [16]])
+  assert.deepEqual(result.filteredWeek, [[70], [780], [3], [12]])
+})
+
 test('daily forecast renders daily totals, hourly chart and collapsed uncertainty', async () => {
   const source = await readFile(new URL('../assets/forecast.js', import.meta.url), 'utf8')
   const root = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] }

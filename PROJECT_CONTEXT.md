@@ -44,6 +44,11 @@
 
 ## 4. 最近改了什么
 
+### 2026-12-09 20:49 · Token 消耗图同步今日用量
+
+- 「Token 消耗」的「按类型」视图用「今日预测」同一批小时实测更新今天的柱子，并显示今天的精确用量和统计时间。普通输入、缓存读取、缓存写入和输出的合计与同平台「今日已用」一致。
+- 改动位于 `plugins/token-overview/src/{forecast-history,forecast}.js`、`assets/{forecast.js,report.html}` 和 `test/{forecast,report}.test.mjs`。插件 `README.md` 说明了图表的更新时间和数据来源。按类型时使用已采集的小时记录，按模型、按厂商和模型筛选使用完整报表。项目入口和目录结构不涉及调整。
+
 ### 2026-12-09 19:52 · 补齐 Antigravity 小时用量
 
 - 今日预测的「今日已用」、分平台用量和小时图纳入 Antigravity CLI 与 Antigravity 扩展。完整报表和预测各自显示北京时间的统计截止时间，方便按同一时段核对用量。

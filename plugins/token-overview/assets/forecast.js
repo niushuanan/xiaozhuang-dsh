@@ -9,9 +9,12 @@
   const time = value => value ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value)) : '—'
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]))
   let snapshot, selected = 'all', mode = 'cumulative', chart, timer, stopped = false, lastError
+  let onSnapshot
 
   function render(payload) {
+    const newObservation = payload?.generatedAt !== snapshot?.generatedAt
     snapshot = payload
+    if (newObservation) onSnapshot?.(payload)
     const root = document.getElementById('dailyForecast')
     if (!root || !payload?.forecasts) return
     chart?.destroy()
@@ -126,7 +129,8 @@
       else { const root = document.getElementById('dailyForecast'); if (root) root.innerHTML = '<div class="section-head"><h2>今日预测</h2></div><p class="df-note" role="status">正在准备今日预测；历史报告可继续查看。</p>' }
     }
   }
-  function start() {
+  function start(update) {
+    onSnapshot = update
     void refresh()
     timer = setInterval(() => { void refresh() }, 30000)
     window.addEventListener('pagehide', () => { stopped = true; clearInterval(timer); chart?.destroy() }, { once: true })

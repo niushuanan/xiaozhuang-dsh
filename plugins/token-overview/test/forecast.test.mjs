@@ -95,11 +95,28 @@ test('cold hourly history is explicitly provisional and missing values never bec
 
 test('live call, cost and cache metrics use only elapsed hours', () => {
   const f = fixture(8)
-  f.hourly.clientMetrics = Object.fromEntries(clients.map(client => [client, f.hourly.days.map(() => Array.from({ length: 24 }, (_, hour) => hour < 13 ? [2, .5, 10, 5, 100, 0] : [0, 0, 0, 0, 0, 0]))]))
-  const result = buildForecast(mergeForecastHistory(null, f.hourly, f.data, f.now), { now: f.now })
+  f.hourly.clientMetrics = Object.fromEntries(clients.map((client, ci) => [client, f.hourly.cells.map(day =>
+    day.map((row, hour) => {
+      const tokens = row[ci]
+      return hour < 13 ? [2, .5, tokens / 4, tokens / 4, tokens / 4, tokens / 4] : [0, 0, 0, 0, 0, 0]
+    }))]))
+  const history = mergeForecastHistory(null, f.hourly, f.data, f.now)
+  const result = buildForecast(history, { now: f.now })
+  const breakdown = row => ({
+    inputTokens: row.actual / 4, outputTokens: row.actual / 4,
+    cacheReadTokens: row.actual / 4, cacheWriteTokens: row.actual / 4,
+  })
   assert.equal(result.forecasts.codex.calls.actual, 26)
   assert.equal(result.forecasts.codex.cost.actual, 6.5)
   assert.ok(result.forecasts.codex.cost.cacheRatio !== null)
+  assert.deepEqual(result.forecasts.codex.actualByType, breakdown(result.forecasts.codex))
+  assert.deepEqual(result.forecasts.all.actualByType, breakdown(result.forecasts.all))
+  // The hourly ledger must retain the matching split if the current scan is missing a recorded hour.
+  f.hourly.cells.at(-1)[9][0] = 0
+  f.hourly.clientMetrics.codex.at(-1)[9].fill(0)
+  const rescanned = mergeForecastHistory(history, f.hourly, f.data, f.now + 180000)
+  const next = buildForecast(rescanned, { now: f.now + 180000 })
+  assert.deepEqual(next.forecasts.codex.actualByType, result.forecasts.codex.actualByType)
 })
 
 test('midnight does not certify a partial day until yesterday is actually scanned closed', () => {

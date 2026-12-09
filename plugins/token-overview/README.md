@@ -36,6 +36,8 @@ The hourly forecast includes Antigravity CLI and Antigravity Extension. The repo
 
 Today's forecast updates every three minutes; the complete historical report updates every ten minutes. The browser polls cached snapshots every thirty seconds and preserves historical filters. Forecast dates and hourly boundaries use `Asia/Shanghai`. Historical date filters do not change the live day; the forecast reuses the report’s platform selector.
 
+Today’s **By type** bar in the Token consumption chart uses the forecast’s measured type breakdown when available. The caption shows the observation time and total. Model and vendor views and filters use the complete report.
+
 Settings shows today's observed and projected daily totals inside its existing usage trend. The eight three-hour bars stack solid observed usage with pale, dashed-border remaining predictions; pointer, touch and keyboard selection expose each period's observed tokens, predicted remainder and measured non-cache/call/cost detail. These rows use the same observation snapshot as the forecast. Missing measured detail remains unavailable, and the panel reports the cutoff, provisional estimates or delayed updates. Other date ranges continue to show measured usage only. This view reads the existing cached forecast and does not start another collector or model fit.
 
 Trend summary amounts (including K/M/B/T abbreviations) and period token counts round to whole integers for display. Forecast calculations and stored observations retain their original precision.

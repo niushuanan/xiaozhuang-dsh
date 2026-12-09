@@ -7,6 +7,15 @@ import { errorSummary, FORECAST_MODEL } from './forecast-accuracy.js'
 const CUTS = [8, 12, 16, 20]
 const EXPERTS = ['kernel', 'forest', 'seasonal']
 const LABELS = { kernel: '小时轨迹核回归', forest: '多时距随机森林', seasonal: '季节核先验' }
+const TOKEN_TYPES = ['inputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'outputTokens']
+
+function observedByType(hours, actual) {
+  const measured = hours.filter(hour => hour.tokens > 0)
+  // Some retained hours predate per-type observations.
+  if (measured.some(hour => TOKEN_TYPES.some(type => !Number.isFinite(hour[type])))) return undefined
+  const totals = Object.fromEntries(TOKEN_TYPES.map(type => [type, metric(measured, type)]))
+  return sum(Object.values(totals)) === actual ? totals : undefined
+}
 
 function workspace(days) {
   return { days, contexts: new Map(), forests: new Map(), candidates: new Map(), rolling: new Map() }
@@ -158,6 +167,7 @@ export function forecastAt(days, client, date, cut, options = {}) {
       excludedDays: context.past.filter(day => !day.complete[client]).length, hourlyAvailable: context.complete.length > 0 },
     scenarios: [1, 3, 6].map(duration => ({ hours: duration, tokens: sum(hours.map(hour => hour.remaining * clamp((cut + duration - hour.hour) / Math.max(.0001, hour.hour + 1 - Math.max(hour.hour, cut)), 0, 1))) })),
   }
+  if (options.live) row.actualByType = observedByType(observed, row.actual)
   return calibrate(row, records)
 }
 
@@ -185,7 +195,10 @@ function comparisons(history, clients, date) {
 function aggregate(rows) {
   const actual = sum(rows.map(row => row.actual)), total = sum(rows.map(row => row.total))
   const remaining = total - actual
-  return { actual, remaining, total, prior: sum(rows.map(row => row.prior)), scale: sum(rows.map(row => row.scale)),
+  const actualByType = rows.every(row => row.actualByType)
+    ? Object.fromEntries(TOKEN_TYPES.map(type => [type, sum(rows.map(row => row.actualByType[type]))]))
+    : undefined
+  return { actual, actualByType, remaining, total, prior: sum(rows.map(row => row.prior)), scale: sum(rows.map(row => row.scale)),
     hours: Array.from({ length: 24 }, (_, hour) => ({ hour, actual: rows.some(row => row.hours[hour].actual !== null) ? sum(rows.map(row => row.hours[hour].actual || 0)) : null, remaining: sum(rows.map(row => row.hours[hour].remaining)) })),
     sameTime: { expected: sum(rows.map(row => row.sameTime.expected)) },
     activity: { elapsedHours: rows[0]?.activity.elapsedHours || 0, activeHours: 0, last3: sum(rows.map(row => row.activity.last3)), previous3: sum(rows.map(row => row.activity.previous3)) },

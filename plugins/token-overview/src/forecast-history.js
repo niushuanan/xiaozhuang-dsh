@@ -26,14 +26,20 @@ function totalsAt(data, client, index) {
   }
 }
 
-function hourAt(hourly, day, hour, clientIndex, client) {
+function hourAt(hourly, day, hour, clientIndex, client, today) {
   const detail = hourly.clientMetrics?.[client]?.[day]?.[hour]
-  return {
+  const row = {
     tokens: count(hourly.cells[day]?.[hour]?.[clientIndex]),
     calls: detail ? count(detail[0]) : null, cost: detail ? count(detail[1]) : null,
     cacheTokens: detail ? count(detail[4]) + count(detail[5]) : null,
     outputTokens: detail ? count(detail[3]) : null,
   }
+  if (today && detail && row.tokens > 0) {
+    row.inputTokens = count(detail[2])
+    row.cacheReadTokens = count(detail[4])
+    row.cacheWriteTokens = count(detail[5])
+  }
+  return row
 }
 
 /**
@@ -55,6 +61,7 @@ export function mergeForecastHistory(previous, hourly, data, now) {
   const estimated = new Set(data.estimatedDates || [])
   for (const date of [...new Set([...data.days, ...hourly.days])].sort()) {
     if (date > clock.date) continue
+    const today = date === clock.date
     const record = records.get(date) || { date, totals: {}, hours: {}, complete: {} }
     const di = dailyIndex.get(date)
     const hi = hourlyIndex.get(date)
@@ -63,11 +70,11 @@ export function mergeForecastHistory(previous, hourly, data, now) {
       const before = record.hours[client]
       let scanned
       if (hi !== undefined && ci >= 0) {
-        scanned = Array.from({ length: 24 }, (_, hour) => hourAt(hourly, hi, hour, ci, client))
+        scanned = Array.from({ length: 24 }, (_, hour) => hourAt(hourly, hi, hour, ci, client, today))
         record.hours[client] = Array.from({ length: 24 }, (_, hour) => {
           const row = scanned[hour]
           const stored = before?.[hour]
-          if (date === clock.date && hour > clock.hour) return stored || { tokens: 0, calls: null, cost: null, cacheTokens: null, outputTokens: null }
+          if (today && hour > clock.hour) return stored || { tokens: 0, calls: null, cost: null, cacheTokens: null, outputTokens: null }
           return stored && stored.tokens > row.tokens ? stored : row
         })
       }
@@ -83,7 +90,7 @@ export function mergeForecastHistory(previous, hourly, data, now) {
     }
     record.estimated = estimated.has(date) || record.estimated === true
     if (record.estimated) for (const client of clients) record.complete[client] = false
-    if (date === clock.date) record.observedThrough = now
+    if (today) record.observedThrough = now
     records.set(date, record)
   }
   return { version: 1, timeZone: TIME_ZONE, clients, updatedAt: now, days: [...records.values()].sort((a, b) => a.date.localeCompare(b.date)) }

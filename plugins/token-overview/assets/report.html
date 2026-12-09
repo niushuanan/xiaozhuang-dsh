@@ -1545,6 +1545,7 @@ var TokenRanking = (() => {
     const TOP_MODEL_STACK = 12;
     let usageRanking;
     let tokenChart;
+    let forecastSnapshot;
     let costChart;
     const pickerChoices = { vendor: [], model: [] };
     let openPicker = null;
@@ -1588,6 +1589,12 @@ var TokenRanking = (() => {
         ? new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])) : null;
     };
     const dateIso = (date) => date.toISOString().slice(0, 10);
+    const shanghaiDay = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+    });
+    const shanghaiTime = new Intl.DateTimeFormat('zh-CN', {
+      timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    });
 
     function setNotice(message) {
       const node = document.getElementById('notice');
@@ -1908,9 +1915,19 @@ var TokenRanking = (() => {
       return { series, seriesOf };
     }
 
+    function tokenChartObservation(indices) {
+      if (state.tokenStack !== 'type' || state.modelQuery.trim() || state.vendor !== 'all' || state.model !== 'all') return;
+      const row = forecastSnapshot?.forecasts?.[state.client];
+      if (!row?.actualByType || forecastSnapshot.date !== shanghaiDay.format(new Date())) return;
+      const reportAt = new Date(DATA.meta?.generatedAt ?? window.__REPORT_GENERATION__ ?? 0).getTime();
+      if (forecastSnapshot.generatedAt < reportAt || !indices.some(index => DATA.days[index] === forecastSnapshot.date)) return;
+      return row;
+    }
+
     function renderTokenChart(indices) {
       const stackByModel = state.tokenStack === 'model';
       const stackByVendor = state.tokenStack === 'vendor';
+      const observation = tokenChartObservation(indices);
       let series;
       let seriesOf;
       if (stackByModel) {
@@ -1925,7 +1942,9 @@ var TokenRanking = (() => {
         const metrics = ['inputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'outputTokens'];
         const labels = ['普通输入', '缓存读取', '缓存写入', '输出'];
         series = metrics.map((key, index) => ({ id: key, label: labels[index], color: COLORS[index % COLORS.length] }));
-        seriesOf = (id, index) => number(sourceForClient(state.client)[id]?.[index]);
+        const source = sourceForClient(state.client);
+        seriesOf = (id, index) => observation && DATA.days[index] === forecastSnapshot.date
+          ? observation.actualByType[id] : number(source[id]?.[index]);
       }
       if (!series.length) {
         if (tokenChart) tokenChart.destroy();
@@ -1952,7 +1971,10 @@ var TokenRanking = (() => {
           ? `按厂商堆叠 · ${series.length} 个厂商`
           : (state.client === 'all' ? '全部平台 Token 组成' : `${clientName(state.client)} Token 组成`);
       const peak = labels.map((label, index) => ({ label, value: series.reduce((total, item) => total + number(buckets.get(label)[item.id]), 0) })).sort((a, b) => b.value - a.value)[0];
-      document.getElementById('tokenCaption').textContent = peak ? `${peak.label} · 峰值 ${fmtInt(peak.value)} Token` : '当前筛选范围没有 Token 数据';
+      const peakText = peak ? `${peak.label} · 峰值 ${fmtInt(peak.value)} Token` : '当前筛选范围没有 Token 数据';
+      document.getElementById('tokenCaption').textContent = observation
+        ? `今天截至 ${shanghaiTime.format(forecastSnapshot.generatedAt)} · ${fmtInt(observation.actual)} Token · ${peakText}`
+        : peakText;
     }
 
     function lineChartOptions() {
@@ -2364,7 +2386,7 @@ var TokenRanking = (() => {
         clearChart('cumulativeChart');
         return caption('cumulativeCaption', '当前平台截至所选日期暂无记录');
       }
-      const currentDate = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date());
+      const currentDate = shanghaiDay.format(new Date());
       const forecast = TokenGrowth.buildGrowthForecast({ days: DATA.days, values: source[metricKey], through: state.end, currentDate, estimatedDates: journeyEstimates() });
       const futureBuckets = new Map();
       for (const row of forecast?.daily || []) futureBuckets.set(grainKey(row.date), row);
@@ -3147,7 +3169,10 @@ var TokenRanking = (() => {
     window.addEventListener('pageshow', event => {
       if (event.persisted) { reportPoll = setInterval(() => { void refreshReportData(); }, 30000); void refreshReportData(); }
     });
-    window.TokenDailyForecast?.start();
+    window.TokenDailyForecast?.start(payload => {
+      forecastSnapshot = payload;
+      if (DATA?.days?.length && window.Chart && state.tokenStack === 'type') renderTokenChart(activeIndices());
+    });
     try { initialize(); }
     catch (error) { setNotice('仪表盘渲染失败：' + (error?.message || String(error))); }
   </script>
