@@ -16,8 +16,9 @@ window.__ModuleLoader__.load({
         React.createElement('path', { d: 'M5 21v-6M12 21V9M19 21V3', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }))
     }
 
-    const API_URL = '/plugins/token-overview/api/status'
-    const POLL_MS = 30_000
+    const API_URL = '/plugins/token-overview/api/status?live'
+    const POLL_MS = 15_000
+    const reportDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
     const RANGE_OPTIONS = [
       { id: 'today', label: '今日' },
       { id: 'week', label: '近 7 天' },
@@ -166,7 +167,7 @@ window.__ModuleLoader__.load({
     }
 
     function Trend({ range, rangeId, updatedAt, forecast, forecastDelayed }) {
-      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+      const today = reportDate()
       const current = rangeId === 'today' && forecast?.date === today && range.range?.start === today && Array.isArray(forecast.trend) ? forecast : null
       const prediction = current?.forecasts.all.reliability.hourlyAvailable !== false ? current : null
       const rows = current?.trend ?? range.trend ?? []
@@ -268,6 +269,7 @@ window.__ModuleLoader__.load({
       const [rangeId, setRangeId] = React.useState('today')
       const [networkError, setNetworkError] = React.useState(false)
       const load = React.useCallback(async () => {
+        if (document.hidden) return
         try {
           const response = await fetch(API_URL, { cache: 'no-store' })
           if (!response.ok) throw new Error('HTTP ' + response.status)
@@ -283,13 +285,26 @@ window.__ModuleLoader__.load({
 
       const overview = snapshot?.overview
       const range = overview?.ranges?.[rangeId]
-      const metrics = range?.metrics
+      const observed = rangeId === 'today' && snapshot?.forecast?.date === reportDate()
+        ? snapshot.forecast.forecasts.all
+        : undefined
+      const types = observed?.actualByType
+      const metrics = range && types ? {
+        ...range.metrics,
+        ...types,
+        processedTokens: observed.actual,
+        nonCacheTokens: types.inputTokens + types.outputTokens,
+        calls: observed.calls.actual ?? range.metrics.calls,
+        cost: observed.cost.actual ?? range.metrics.cost,
+        cacheRatio: observed.cost.cacheRatio || 0,
+        activeDays: Number(observed.actual > 0),
+      } : range?.metrics
       return React.createElement('div', { className: 'to-root', 'aria-busy': snapshot?.refreshing || undefined },
         React.createElement(SettingsSectionHeader, {
           title: 'Token 总览',
           description: overview === undefined ? '统一查看这台电脑上的 AI 模型处理量、缓存、调用与成本。' : overview.clients.join(' · '),
         }),
-        React.createElement('div', { className: 'to-freshness' }, overview ? `报表更新于 ${clock(overview.generatedAt)}（北京时间）` : '等待首份数据'),
+        React.createElement('div', { className: 'to-freshness' }, overview ? `用量截至 ${clock(observed ? snapshot.forecast.generatedAt : overview.generatedAt)}（北京时间）` : '等待首份数据'),
         React.createElement('div', { className: 'to-ranges', role: 'group', 'aria-label': '统计范围' }, RANGE_OPTIONS.map(option =>
           React.createElement('button', { key: option.id, type: 'button', className: 'to-range', 'aria-pressed': rangeId === option.id, onClick: () => setRangeId(option.id) }, option.label))),
         networkError && overview === undefined

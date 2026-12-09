@@ -1,12 +1,36 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
+import { appendFile, mkdtemp, mkdir, readFile, stat, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createCollector, FORECAST_INTERVAL_MS } from '../src/index.js'
+import { apply, createCollector, FORECAST_INTERVAL_MS } from '../src/index.js'
+import { updateRollout } from '../src/intraday-codex.js'
+
+test('keeps accounting rows and resumes from the last complete line in a growing rollout', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-rollout-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const source = join(root, 'source.jsonl')
+  const target = join(root, 'scan.jsonl')
+  const compaction = JSON.stringify({
+    type: 'compacted',
+    payload: { replacement_history: ['content'.repeat(1024)], model: 'gpt', message: '' },
+  })
+  const usage = JSON.stringify({ type: 'token_usage_record', payload: { response_id: 'r1', usage: { input_tokens: 100 } } })
+  const split = usage.length - 10
+  await writeFile(source, compaction + '\n' + usage.slice(0, split))
+  const build = await updateRollout(source, target, await stat(source))
+  assert.deepEqual(JSON.parse(await readFile(target, 'utf8')), { type: 'compacted', payload: { model: 'gpt', message: '' } })
+
+  await appendFile(source, usage.slice(split) + '\n')
+  const next = await updateRollout(source, target, await stat(source), build.checkpoint, undefined, await stat(target))
+  assert.equal(next.checkpoint.offset, compaction.length + usage.length + 2)
+  assert.equal((await readFile(target, 'utf8')).trim().split('\n')[1], usage)
+  const unchanged = await updateRollout(source, target, await stat(source), next.checkpoint, undefined, await stat(target))
+  assert.equal(unchanged.changed, false)
+})
 
 test('includes both Antigravity clients in the published forecast and keeps it on scan failure', async () => {
-  assert.equal(FORECAST_INTERVAL_MS, 180000)
+  assert.equal(FORECAST_INTERVAL_MS, 30_000)
   const root = await mkdtemp(join(tmpdir(), 'dsh-intraday-'))
   const runner = join(root, 'collector.mjs')
   const script = `import {writeFile,readFile} from 'node:fs/promises';
@@ -15,12 +39,16 @@ const args=process.argv.slice(2), root=${JSON.stringify(root)};
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const tokensByClient = { codex: 1000, claude: 1000, opencode: 1000, workbuddy: 1000, zcode: 1000,
   'antigravity-cli': 240, 'antigravity-extension': 760, dsh: 0 };
+const exists = async name => {
+ try {await readFile(join(root,name)); return true} catch(e) {if(e.code!=='ENOENT') throw e; return false}
+};
 if(args[0]==='hourly') {
  try {await readFile(join(root,'fail')); process.exit(2)} catch(e) {if(e.code!=='ENOENT') throw e}
  const client = args[args.indexOf('--client') + 1];
  console.log(JSON.stringify({ entries: [{ hour: today + ' 00:00', input: 100, output: 20,
-   cacheRead: tokensByClient[client] - 120, cacheWrite: 0, messageCount: 2, cost: 1 }] }));
+   cacheRead: tokensByClient[client] - 120 + (client === 'codex' && await exists('new-usage') ? 500 : 0), cacheWrite: 0, messageCount: 2, cost: 1 }] }));
 } else {
+ while (await exists('pause-full')) await new Promise(resolve => setTimeout(resolve, 20));
  const dir=args[args.indexOf('--out-dir')+1];
  const dailyClients = Object.fromEntries(Object.entries(tokensByClient).map(([client, tokens]) =>
    [client, { processedTokens: [tokens], calls: [tokens ? 2 : 0], cost: [tokens ? 1 : 0] }]));
@@ -43,11 +71,74 @@ if(args[0]==='hourly') {
     assert.equal(initial.overview.ranges.today.metrics.processedTokens, 6000)
     assert.ok(JSON.parse(await readFile(join(root, 'hourly-history.json'))).days.length > 0)
     assert.equal((await collector.reportData()).data.days.length, 1)
-    await writeFile(join(root, 'fail'), 'fail next scan')
-    await collector.refreshForecast()
-    assert.equal(collector.snapshot().forecast.generatedAt, initial.forecast.generatedAt)
-    assert.match(collector.snapshot().forecastError, /exited 2/)
+    await writeFile(join(root, 'pause-full'), '')
+    const pendingFull = collector.refresh()
+    try {
+      await writeFile(join(root, 'new-usage'), '')
+      await collector.refreshForecast()
+      const live = collector.snapshot()
+      assert.equal(live.phase, 'refreshing')
+      assert.equal(live.updatedAt, initial.updatedAt)
+      assert.equal(live.forecast.forecasts.codex.actual, 1500)
+      assert.equal(live.forecast.forecasts.all.actual, 6500)
+      assert.equal(live.forecast.forecasts.all.actualByType.cacheReadTokens, 5660)
+      assert.equal(live.forecast.calculatedAt, initial.forecast.calculatedAt)
+      await writeFile(join(root, 'fail'), 'fail next scan')
+      await collector.refreshForecast()
+      assert.equal(collector.snapshot().forecast.generatedAt, live.forecast.generatedAt)
+      assert.match(collector.snapshot().forecastError, /exited 2/)
+    } finally {
+      await rm(join(root, 'fail'), { force: true })
+      await rm(join(root, 'pause-full'), { force: true })
+      await pendingFull
+    }
   } finally {
+    await collector.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+
+test('memory pressure defers new collection and cached report reads validate generation time', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-token-policy-'))
+  const pressureFile = join(root, 'pressure.json')
+  const collector = createCollector({ artifactRoot: root, resourcePressureFile: pressureFile })
+  let dispose
+  try {
+    await writeFile(pressureFile, JSON.stringify({ memoryPressure: 2, sampledAt: Date.now() }))
+    await collector.refresh()
+    assert.ok(collector.snapshot().deferredUntil > Date.now())
+    assert.equal(collector.snapshot().startedAt, undefined)
+    const slot = join(root, 'a')
+    await mkdir(slot)
+    const now = new Date().toISOString(), today = now.slice(0, 10)
+    const graph = { meta: { dateRange: { start: today, end: today } }, contributions: [] }
+    const files = { 'runtime.json': { generatedAt: now }, 'dashboard.data.json': { days: [today] } }
+    for (const name of ['graph.today.json', 'graph.week.json', 'graph.month.json', 'graph.all.json']) files[name] = graph
+    for (const name of ['hourly.today.json', 'hourly.range.js', 'report.html', 'data.js', 'chart.umd.min.js']) files[name] = {}
+    for (const [name, value] of Object.entries(files)) await writeFile(join(slot, name), JSON.stringify(value))
+    await writeFile(join(root, 'active.json'), JSON.stringify({ slot: 'a', generatedAt: Date.parse(now) }))
+    let handler
+    apply({ webServer: { register(value) { handler = value.handler; return () => {} } }, effect(callback) { dispose = callback() } },
+      { artifactRoot: root, resourcePressureFile: pressureFile })
+    const read = async headers => {
+      const result = { headers: {}, setHeader(k, v) { this.headers[k] = v }, end(body) { this.body = body } }
+      await handler({ method: 'GET', url: '/plugins/token-overview/api/report-data', headers }, result)
+      return result
+    }
+    let first
+    for (let i=0; i<100; i++) {
+      first = await read({})
+      if (first.statusCode === 200) break
+      await new Promise(resolve => setTimeout(resolve, 5))
+    }
+    assert.equal(first.statusCode, 200)
+    assert.equal(JSON.parse(first.body).data.days[0], today)
+    const unchanged = await read({ 'if-modified-since': first.headers['Last-Modified'] })
+    assert.equal(unchanged.statusCode, 304)
+    assert.equal(unchanged.body, undefined)
+  } finally {
+    if (dispose) await dispose()
     await collector.dispose()
     await rm(root, { recursive: true, force: true })
   }

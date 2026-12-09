@@ -1,0 +1,204 @@
+--- a/scripts/dsh_session_scan.mjs
++++ b/scripts/dsh_session_scan.mjs
+@@ -3,10 +3,12 @@
+  * DSH session usage scanner for the tokscale-token-report skill.
+  *
+  * Walks a DSH sessions root (`$DSH_HOME/sessions` layout), decodes the
+- * append-only `session.jsonl(.zstd)` artifacts, and emits one compact NDJSON
++ * append-only `session[.vN].jsonl(.zstd)` artifacts, and emits one compact NDJSON
+  * record per session to stdout. The Python caller applies the fork/resume-safe
+  * seed boundary and aggregates; this helper owns only Zstandard decoding and
+- * event extraction, so it can stay a small, verifiable bridge.
++ * event extraction, including the released inherited-marker cut. Only the
++ * newest generation in each directory counts; older migration copies remain
++ * untouched and never contribute a second time.
+  *
+  * Output contract (one JSON object per line, UTF-8, to stdout):
+  *   {"kind":"session","id":...,"seedLength":n|null,"hasParent":bool,
+@@ -27,11 +29,11 @@
+  */
+ import { readdirSync, readFileSync } from 'node:fs'
+ import { join } from 'node:path'
+-import { zstdDecompressSync } from 'node:zlib'
++import { constants, zstdDecompressSync } from 'node:zlib'
+
+ const ZSTD_MAGIC = 0xFD2FB528
+ const CHUNK_ROW_TYPES = new Set(['text-chunks', 'reasoning-chunks', 'tool-call-chunks'])
+-const SESSION_FILENAMES = new Set(['session.jsonl', 'session.jsonl.zstd'])
++const SESSION_FILENAME = /^session(?:\.v([1-9]\d*))?\.jsonl(?:\.zstd)?$/
+
+ /** @param {number[] | undefined} argv */
+ function parseArgs(argv) {
+@@ -105,23 +107,23 @@
+
+ /**
+  * @param {Buffer} buf
+- * @returns {{ plain: string[], tornSkipped: boolean }}
++ * @returns {{ plain: string, tornSkipped: boolean }}
+  */
+ function decodeFrames(buf) {
+   const { frames, tornStart } = scanZstdFrames(buf)
+-  const plain = frames.map(({ start, end }) => zstdDecompressSync(buf.subarray(start, end)).toString('utf8'))
++  const plain = frames.map(({ start, end }) => zstdDecompressSync(buf.subarray(start, end)))
+   let tornSkipped = false
+   if (tornStart !== undefined && tornStart < buf.length) {
+     try {
+-      plain.push(zstdDecompressSync(buf.subarray(tornStart), { finishFlush: true }).toString('utf8'))
++      plain.push(zstdDecompressSync(buf.subarray(tornStart), { finishFlush: constants.ZSTD_e_flush }))
+     } catch {
+       tornSkipped = true
+     }
+   }
+-  return { plain, tornSkipped }
+-}
+-
+-/** @param {string} root */
++  return { plain: Buffer.concat(plain).toString('utf8'), tornSkipped }
++}
++
++/** Select one newest committed generation per session directory. @param {string} root */
+ function walkSessionFiles(root) {
+   const found = []
+   const stack = [root]
+@@ -133,11 +135,22 @@
+     } catch {
+       continue
+     }
++    let selected = null
++    let version = -1
+     for (const entry of entries) {
+       const full = join(dir, entry.name)
+       if (entry.isDirectory()) stack.push(full)
+-      else if (SESSION_FILENAMES.has(entry.name)) found.push(full)
+-    }
++      else if (entry.isFile()) {
++        const match = SESSION_FILENAME.exec(entry.name)
++        if (match === null) continue
++        const candidate = Number(match[1] ?? 0)
++        if (candidate > version || (candidate === version && entry.name.endsWith('.zstd'))) {
++          selected = full
++          version = candidate
++        }
++      }
++    }
++    if (selected !== null) found.push(selected)
+   }
+   return found
+ }
+@@ -172,6 +185,7 @@
+           hasParent: obj.parentSession !== undefined || obj.origin === 'subagent',
+           origin: obj.origin === 'subagent' ? 'subagent' : null,
+           createdAt: safeCount(obj.createdAt),
++          isSeeded: typeof obj.isSeeded === 'boolean' ? obj.isSeeded : null,
+         }
+       }
+       continue
+@@ -179,6 +193,7 @@
+     if (CHUNK_ROW_TYPES.has(type)) continue
+     if (type === 'session/end-seed') {
+       if (firstEndSeedSeq === null) firstEndSeedSeq = safeCount(obj.seq)
++      if (header.isSeeded === true && obj.data?.inherited === true) header.seedLength = safeCount(obj.seq)
+       continue
+     }
+     if (type === 'request/context') {
+@@ -205,6 +220,10 @@
+       }
+     }
+   }
++  if (header?.isSeeded === false) header.seedLength = 0
++  if (header?.isSeeded === true && header.seedLength === null) {
++    throw new Error('seeded session lacks an inherited session/end-seed marker')
++  }
+   return { header, firstEndSeedSeq, usage }
+ }
+
+@@ -247,9 +266,9 @@
+       continue
+     }
+     try {
+-      const { plain, tornSkipped: torn } = file.endsWith('.zstd') ? decodeFrames(buf) : { plain: [buf.toString('utf8')], tornSkipped: false }
++      const { plain, tornSkipped: torn } = file.endsWith('.zstd') ? decodeFrames(buf) : { plain: buf.toString('utf8'), tornSkipped: false }
+       tornSkipped += torn ? 1 : 0
+-      const { header, firstEndSeedSeq, usage } = processPlaintext(plain.join('\n'))
++      const { header, firstEndSeedSeq, usage } = processPlaintext(plain)
+       if (header === null) {
+         errors.push({ path: file, message: 'first line is not a session header record' })
+         continue
+--- a/scripts/tokscale_token_report.py
++++ b/scripts/tokscale_token_report.py
+@@ -581,6 +581,29 @@
+     return normalized["contributions"][0]
+
+
++def merge_completed_day_clients(
++    live: dict[str, Any], locked: dict[str, Any],
++) -> dict[str, Any]:
++    """Retain each client's larger daily snapshot without replaying model rows."""
++    if not live.get("clients") or not locked.get("clients"):
++        return locked if contribution_processed_tokens(locked) >= contribution_processed_tokens(live) else live
++    grouped = []
++    for day in (live, locked):
++        clients: dict[str, list[dict[str, Any]]] = {}
++        for entry in day["clients"]:
++            clients.setdefault(str(entry.get("client") or "unknown"), []).append(entry)
++        grouped.append(clients)
++    live_clients, locked_clients = grouped
++    entries = []
++    for client in sorted(set(live_clients) | set(locked_clients)):
++        current = live_clients.get(client, [])
++        previous = locked_clients.get(client, [])
++        current_tokens = sum(metrics_from_entry(row).processed_tokens for row in current)
++        previous_tokens = sum(metrics_from_entry(row).processed_tokens for row in previous)
++        entries.extend(previous if previous_tokens >= current_tokens else current)
++    return normalize_graph_snapshot({"contributions": [{**live, "clients": entries}]})["contributions"][0]
++
++
+ def merge_history_lock(
+     live_graph: dict[str, Any],
+     history: dict[str, Any],
+@@ -588,7 +611,7 @@
+     today: str,
+     clients: list[str] | None = None,
+ ) -> tuple[dict[str, Any], dict[str, Any]]:
+-    """Use locked completed-day snapshots as a floor when live logs shrink."""
++    """Use each client's locked completed-day quantity when its live logs shrink."""
+     merged = json.loads(json.dumps(live_graph))
+     live_by_day: dict[str, dict[str, Any]] = {}
+     for item in live_graph.get("contributions", []) or []:
+@@ -612,12 +635,13 @@
+         locked = locked_by_day.get(day)
+         if locked is None or day >= today:
+             chosen = live
+-        elif live is None or contribution_processed_tokens(locked) >= contribution_processed_tokens(live):
++        elif live is None:
+             chosen = locked
+-            if live is None or contribution_processed_tokens(locked) > contribution_processed_tokens(live):
++            restored_dates.append(day)
++        else:
++            chosen = merge_completed_day_clients(live, locked)
++            if contribution_processed_tokens(chosen) > contribution_processed_tokens(live):
+                 restored_dates.append(day)
+-        else:
+-            chosen = live
+         if chosen is not None:
+             selected.append(json.loads(json.dumps(chosen)))
+
+@@ -658,8 +682,7 @@
+         if not day or day >= today:
+             continue
+         existing = by_day.get(day)
+-        if existing is None or contribution_processed_tokens(contribution) > contribution_processed_tokens(existing):
+-            by_day[day] = json.loads(json.dumps(contribution))
++        by_day[day] = json.loads(json.dumps(contribution if existing is None else merge_completed_day_clients(contribution, existing)))
+
+     updated["schemaVersion"] = 1
+     updated["contributions"] = [by_day[day] for day in sorted(by_day)]
+@@ -668,7 +691,7 @@
+     updated["semantics"] = {
+         "processedTokens": "input + output + cacheRead + cacheWrite",
+         "reasoningTokens": "detail included in output; never added to totals",
+-        "completedDayRule": "highest fork-safe snapshot by processed tokens is retained as a non-decreasing floor",
++        "completedDayRule": "each client's highest fork-safe daily snapshot by processed tokens is retained as a non-decreasing floor",
+         "costBasis": "costs are not locked; they are repriced at report time from the authoritative pricing catalog",
+     }
+     updated.setdefault("sources", [])

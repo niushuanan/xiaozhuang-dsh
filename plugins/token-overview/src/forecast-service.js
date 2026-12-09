@@ -48,6 +48,12 @@ export function createForecastService({ timeoutMs = 60000 } = {}) {
         catch (error) { clearTimeout(request.timer); pending = undefined; reject(error) }
       })
     },
+    async release() {
+      const current = worker
+      if (!current || pending) return
+      worker = undefined
+      await current.terminate()
+    },
     async dispose() {
       disposed = true
       clearTimeout(pending?.timer)

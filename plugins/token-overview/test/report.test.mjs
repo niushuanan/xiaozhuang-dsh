@@ -155,6 +155,7 @@ test('Token consumption replaces today with the latest measured types in the for
   class Chart {
     constructor(canvas, { data }) { this.data = data }
     destroy() {}
+    update() {}
   }
   const views = runInNewContext(source + `
     window.Chart = Chart;

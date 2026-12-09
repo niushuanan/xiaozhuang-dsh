@@ -1,0 +1,125 @@
+--- a/scripts/dsh_session_scan.mjs
++++ b/scripts/dsh_session_scan.mjs
+@@ -27,8 +27,9 @@
+  * rows (text-chunks / reasoning-chunks / tool-call-chunks) carry no usage,
+  * boundary, or route metadata, so they are skipped without expansion.
+  */
+-import { readdirSync, readFileSync } from 'node:fs'
++import { readdirSync, readFileSync, statSync } from 'node:fs'
+ import { join } from 'node:path'
++import { StringDecoder } from 'node:string_decoder'
+ import { constants, zstdDecompressSync } from 'node:zlib'
+
+ const ZSTD_MAGIC = 0xFD2FB528
+@@ -38,10 +39,12 @@
+ /** @param {number[] | undefined} argv */
+ function parseArgs(argv) {
+   let root = null
++  let modifiedSince = 0
+   for (let i = 0; i < argv.length; i += 1) {
+     if (argv[i] === '--root') root = argv[i + 1] ?? null
+-  }
+-  return { root }
++    if (argv[i] === '--modified-since-ms') modifiedSince = Number(argv[i + 1])
++  }
++  return { root, modifiedSince }
+ }
+
+ /** @param {number | null | undefined} value */
+@@ -105,22 +108,38 @@
+   return { frames }
+ }
+
+-/**
+- * @param {Buffer} buf
+- * @returns {{ plain: string, tornSkipped: boolean }}
+- */
+-function decodeFrames(buf) {
++/** Yield one decoded frame at a time, retaining the recoverable prefix of a torn tail. */
++function* decodedChunks(buf, compressed, status) {
++  if (!compressed) {
++    yield buf
++    return
++  }
+   const { frames, tornStart } = scanZstdFrames(buf)
+-  const plain = frames.map(({ start, end }) => zstdDecompressSync(buf.subarray(start, end)))
+-  let tornSkipped = false
++  for (const { start, end } of frames) yield zstdDecompressSync(buf.subarray(start, end))
+   if (tornStart !== undefined && tornStart < buf.length) {
+     try {
+-      plain.push(zstdDecompressSync(buf.subarray(tornStart), { finishFlush: constants.ZSTD_e_flush }))
++      yield zstdDecompressSync(buf.subarray(tornStart), { finishFlush: constants.ZSTD_e_flush })
+     } catch {
+-      tornSkipped = true
+-    }
+-  }
+-  return { plain: Buffer.concat(plain).toString('utf8'), tornSkipped }
++      status.tornSkipped = true
++    }
++  }
++}
++
++/** Split frames without retaining the decoded session or all of its rows. */
++function* sessionLines(chunks) {
++  const decoder = new StringDecoder('utf8')
++  let pending = ''
++  for (const chunk of chunks) {
++    const text = pending + decoder.write(chunk)
++    let start = 0
++    for (let end = text.indexOf('\n'); end >= 0; end = text.indexOf('\n', start)) {
++      yield text.slice(start, end)
++      start = end + 1
++    }
++    pending = text.slice(start)
++  }
++  const tail = pending + decoder.end()
++  if (tail) yield tail
+ }
+
+ /** Select one newest committed generation per session directory. @param {string} root */
+@@ -157,12 +176,11 @@
+
+ /**
+  * Extract header, first seed boundary, route state, and usage events from one
+- * session's full plaintext JSONL.
+- * @param {string} text
++ * session's JSONL rows.
++ * @param {Iterable<string>} lines
+  * @returns {{header: object|null, firstEndSeedSeq: number|null, usage: object[]}}
+  */
+-function processPlaintext(text) {
+-  const lines = text.split('\n')
++function processPlaintext(lines) {
+   let header = null
+   let firstEndSeedSeq = null
+   const usage = []
+@@ -240,7 +258,7 @@
+     )
+     return 3
+   }
+-  const { root } = parseArgs(process.argv.slice(2))
++  const { root, modifiedSince } = parseArgs(process.argv.slice(2))
+   if (root === null) {
+     console.error('dsh_session_scan: --root <sessions-directory> is required.')
+     return 2
+@@ -260,15 +278,17 @@
+   for (const file of files) {
+     let buf
+     try {
++      if (modifiedSince > 0 && statSync(file).mtimeMs < modifiedSince) continue
+       buf = readFileSync(file)
+     } catch (error) {
+       errors.push({ path: file, message: error instanceof Error ? error.message : String(error) })
+       continue
+     }
+     try {
+-      const { plain, tornSkipped: torn } = file.endsWith('.zstd') ? decodeFrames(buf) : { plain: buf.toString('utf8'), tornSkipped: false }
+-      tornSkipped += torn ? 1 : 0
+-      const { header, firstEndSeedSeq, usage } = processPlaintext(plain)
++      const status = { tornSkipped: false }
++      const lines = sessionLines(decodedChunks(buf, file.endsWith('.zstd'), status))
++      const { header, firstEndSeedSeq, usage } = processPlaintext(lines)
++      tornSkipped += status.tornSkipped ? 1 : 0
+       if (header === null) {
+         errors.push({ path: file, message: 'first line is not a session header record' })
+         continue

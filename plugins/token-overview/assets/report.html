@@ -1920,11 +1920,13 @@ var TokenRanking = (() => {
       const row = forecastSnapshot?.forecasts?.[state.client];
       if (!row?.actualByType || forecastSnapshot.date !== shanghaiDay.format(new Date())) return;
       const reportAt = new Date(DATA.meta?.generatedAt ?? window.__REPORT_GENERATION__ ?? 0).getTime();
-      if (forecastSnapshot.generatedAt < reportAt || !indices.some(index => DATA.days[index] === forecastSnapshot.date)) return;
+      const lastDay = DATA.days.at(-1);
+      const followsToday = state.end === lastDay && forecastSnapshot.date > lastDay;
+      if (forecastSnapshot.generatedAt < reportAt || (!followsToday && !indices.some(index => DATA.days[index] === forecastSnapshot.date))) return;
       return row;
     }
 
-    function renderTokenChart(indices) {
+    function renderTokenChart(indices, refresh = false) {
       const stackByModel = state.tokenStack === 'model';
       const stackByVendor = state.tokenStack === 'vendor';
       const observation = tokenChartObservation(indices);
@@ -1958,13 +1960,25 @@ var TokenRanking = (() => {
         if (!buckets.has(label)) buckets.set(label, Object.fromEntries(series.map((item) => [item.id, 0])));
         for (const item of series) buckets.get(label)[item.id] += seriesOf(item.id, index);
       }
+      if (observation && forecastSnapshot.date > DATA.days.at(-1)) {
+        const label = grainKey(forecastSnapshot.date);
+        const bucket = buckets.get(label) || {};
+        for (const { id } of series) bucket[id] = number(bucket[id]) + observation.actualByType[id];
+        buckets.set(label, bucket);
+      }
       const labels = [...buckets.keys()];
-      if (tokenChart) tokenChart.destroy();
-      tokenChart = new Chart(document.getElementById('tokenChart'), {
-        type: 'bar',
-        data: { labels, datasets: series.map((item) => ({ label: item.label, data: labels.map((label) => buckets.get(label)[item.id]), backgroundColor: item.color, borderWidth: 0, barPercentage: .88, categoryPercentage: .92 })) },
-        options: chartOptions({ stacked: true })
-      });
+      if (refresh && tokenChart) {
+        tokenChart.data.labels = labels;
+        series.forEach(({ id }, index) => { tokenChart.data.datasets[index].data = labels.map(label => buckets.get(label)[id]); });
+        tokenChart.update('none');
+      } else {
+        if (tokenChart) tokenChart.destroy();
+        tokenChart = new Chart(document.getElementById('tokenChart'), {
+          type: 'bar',
+          data: { labels, datasets: series.map((item) => ({ label: item.label, data: labels.map((label) => buckets.get(label)[item.id]), backgroundColor: item.color, borderWidth: 0, barPercentage: .88, categoryPercentage: .92 })) },
+          options: chartOptions({ stacked: true })
+        });
+      }
       document.getElementById('tokenChartMeta').textContent = stackByModel
         ? `按模型堆叠 · Token Top ${series.length - (series.some((item) => item.id === '__other__') ? 1 : 0)}`
         : stackByVendor
@@ -3144,7 +3158,8 @@ var TokenRanking = (() => {
       refreshRanking();
       reportPollBusy = true;
       try {
-        const response = await fetch('/plugins/token-overview/api/report-data', { cache: 'no-store' });
+        const headers = window.__REPORT_GENERATION__ ? { 'If-Modified-Since': new Date(window.__REPORT_GENERATION__).toUTCString() } : {};
+        const response = await fetch('/plugins/token-overview/api/report-data', { cache: 'no-store', headers });
         if (!response.ok) return;
         const payload = await response.json();
         if (!payload.data?.days?.length || payload.generatedAt === window.__REPORT_GENERATION__) return;
@@ -3170,8 +3185,11 @@ var TokenRanking = (() => {
       if (event.persisted) { reportPoll = setInterval(() => { void refreshReportData(); }, 30000); void refreshReportData(); }
     });
     window.TokenDailyForecast?.start(payload => {
+      const observedAt = forecastSnapshot?.generatedAt;
       forecastSnapshot = payload;
-      if (DATA?.days?.length && window.Chart && state.tokenStack === 'type') renderTokenChart(activeIndices());
+      if (payload.generatedAt !== observedAt && DATA?.days?.length && window.Chart && state.tokenStack === 'type') {
+        renderTokenChart(activeIndices(), true);
+      }
     });
     try { initialize(); }
     catch (error) { setNotice('仪表盘渲染失败：' + (error?.message || String(error))); }

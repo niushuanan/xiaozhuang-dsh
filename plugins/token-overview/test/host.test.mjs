@@ -31,8 +31,8 @@ const graph = {
   }],
 }
 
-test('uses the canonical Skill and a ten-minute refresh interval', () => {
-  assert.equal(REFRESH_INTERVAL_MS, 600_000)
+test('uses the canonical Skill and an hourly refresh interval', () => {
+  assert.equal(REFRESH_INTERVAL_MS, 3_600_000)
   assert.match(REPORT_SCRIPT, /\.codex\/skills\/tokscale-token-report\/scripts\/tokscale_token_report\.py$/)
 })
 

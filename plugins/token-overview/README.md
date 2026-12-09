@@ -2,6 +2,8 @@
 
 The native Token Overview plugin adds a Settings entry and a local report at `/plugins/token-overview/report/`. The canonical `tokscale-token-report` Skill owns collection, fork/subagent deduplication, completed-day recovery, token definitions and API-equivalent prices. Deleting this plugin directory removes its functionality without changing the official core.
 
+DSH collection includes versioned session files, including DeepSeek V4.1 requests stored in the current generation. Each session contributes only its newest generation and excludes inherited parent usage. See [shared collector repairs](support/README.md) for the compatibility check and patch.
+
 The shared collector requires Tokscale 4.24.0 or later in the 4.x series and restores usage from compressed Codex rollouts. See [collector setup and verification](support/TOKSCALE_RUNTIME.md).
 
 ## Usage ranking
@@ -34,7 +36,7 @@ The cumulative growth chart extends one calendar month beyond the selected end d
 
 The hourly forecast includes Antigravity CLI and Antigravity Extension. The report and forecast show their own data cutoffs in Shanghai time.
 
-Today's forecast updates every three minutes; the complete historical report updates every ten minutes. The browser polls cached snapshots every thirty seconds and preserves historical filters. Forecast dates and hourly boundaries use `Asia/Shanghai`. Historical date filters do not change the live day; the forecast reuses the report’s platform selector.
+While the report or Token Overview is visible, Codex is checked every 30 seconds and the other clients refresh every two minutes. With both views closed, all clients refresh every three minutes. The browser checks for observations every 15 seconds. The complete report and forecast fit run hourly. Between fits, the forecast adds the latest measured usage to the existing prediction for the hours ahead and shows both timestamps. Date and hour boundaries use `Asia/Shanghai`, and the forecast follows the selected platform.
 
 Today’s **By type** bar in the Token consumption chart uses the forecast’s measured type breakdown when available. The caption shows the observation time and total. Model and vendor views and filters use the complete report.
 
@@ -44,7 +46,7 @@ Trend summary amounts (including K/M/B/T abbreviations) and period token counts 
 
 The forecast stays a regular report section after growth momentum. Its single chart switches between hourly and cumulative usage. The hourly view groups three bars per hour: today (observed and remaining prediction stacked), yesterday, and the previous seven days' mean. Muted comparison bars share the same scale without crossing today's bars. The cumulative view keeps solid observed usage, dashed future usage, and historical comparison lines. Missing comparison days stay unavailable and reduced sample coverage is disclosed. Daily total, observed amount and remainder remain the only summary metrics; explanations and errors stay collapsed.
 
-The nonlinear engine directly predicts future hours using the maintained mljs random forest, an observed-trajectory kernel and a seasonal kernel. Its inputs include hourly lags, activity/quiet duration, weekday, prior daily levels, calls and cache/output proportions. Whole-day forward errors select the blend; the old linear candidate and custom regression stumps are removed. A persistent worker trains off the Host event loop, bounds the expanded training rows, shares past-only weekly forest fits during historical scoring, and reuses fits while past input content stays unchanged. See [methodology and GitHub research](FORECASTING.md) for the selected algorithms and limits.
+The nonlinear engine directly predicts future hours using the maintained mljs random forest, an observed-trajectory kernel and a seasonal kernel. Its inputs include hourly lags, activity/quiet duration, weekday, prior daily levels, calls and cache/output proportions. Whole-day forward errors select the blend; the old linear candidate and custom regression stumps are removed. A short-lived worker fits the model off the Host event loop and shares past-only weekly forest fits during historical scoring. It exits after each fit. See [methodology and GitHub research](FORECASTING.md) for the selected algorithms and limits.
 
 `hourly-history.json` lives under `$DSH_HOME/token-overview` independently of replaceable report slots. Each hourly observation retains its token, call, cost and cache components together. A closed-day scan that reconciles with its protected daily total replaces the earlier day's hourly observations, including corrected lower values; scans missing usage retain previous observations. A past client day participates in hourly training only after reconciliation; explicitly estimated dates are excluded. Recent scans include yesterday to close the midnight boundary. Missing hours are never distributed across historical days. Yesterday's comparison uses the same reconciled data in both chart views; unavailable hourly records are explained beside the chart.
 
@@ -52,7 +54,9 @@ Prediction ranges use prior forward residuals when enough positive days exist, o
 
 ## Runtime and recovery
 
-`refreshIntervalMs` defaults to 600000 and `forecastIntervalMs` to 180000 in the plugin config. `artifactRoot`, `reportScript` and `python` retain their existing overrides. A single serialized scheduler prevents full and incremental collectors from overlapping. Forecast calculation is limited to one third of the configured forecast interval, capped at sixty seconds; timeout terminates the worker before releasing the queue. Prediction failure retains the preceding forecast without preventing a completed historical report from publishing. Disposal awaits its prediction worker and collectors. Successful generations replace cached snapshots atomically; failed scans retain the preceding forecast and report. A corrupt hourly ledger fails visibly without discarding it. Forecast and report endpoints are read-only and do not trigger collection. The footer reports the actual observation cutoff; hourly tooltips show start and end times.
+`refreshIntervalMs` defaults to 3600000 and `forecastIntervalMs` to 30000 while a view is open. `artifactRoot`, `reportScript` and `python` retain their existing overrides. Today's usage has a separate schedule from history. With Tokscale 4.24, a short-lived process prepares private copies of recently changed Codex rollouts with long tool output and compaction bodies removed. It reads appended records after the saved byte offset and uses Tokscale for usage accounting and deduplication. Compressed records keep their native reader. Custom Codex scan roots use the standard native scan. Other clients scan sequentially with cached pricing. Apply the [shared DSH scanner update](support/README.md) for date-scoped reads and frame-by-frame decoding.
+
+The historical collector uses background priority on macOS. A fresh elevated memory-pressure sample from `resourcePressureFile` delays that collector. Warning-level deferral is bounded by `maxPressureDeferralMs`; critical pressure continues to defer. The complete report publishes before the forecast fit begins. A timed-out live scan keeps the previous measurements visible and retries. The forecast worker exits after completion or after its 60-second timeout. Conditional report reads use `Last-Modified` to keep full historical payloads off the regular polling path.
 
 The forecast does not send messages, modify original session logs, change model settings, or call an inference provider.
 

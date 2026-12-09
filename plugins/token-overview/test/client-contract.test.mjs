@@ -41,8 +41,8 @@ test('shows the complete metric contract, explicit range controls and detailed d
 })
 
 test('polls the cached Host snapshot without triggering a browser-side rescan', () => {
-  assert.match(client, /const POLL_MS = 30_000/)
-  assert.match(client, /报表更新于 \$\{clock\(overview\.generatedAt\)\}/)
+  assert.match(client, /const POLL_MS = 15_000/)
+  assert.match(client, /用量截至 \$\{clock\(observed \? snapshot\.forecast\.generatedAt : overview\.generatedAt\)\}/)
   assert.doesNotMatch(client, /每 \d+ 分钟更新|今日 00:00 至当前/)
   assert.match(client, /fetch\(API_URL, \{ cache: 'no-store' \}\)/)
   assert.doesNotMatch(client, /tokscale|python3|refresh-pricing|\/api\/refresh/)
