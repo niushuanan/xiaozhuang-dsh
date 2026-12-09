@@ -1,0 +1,149 @@
+--- a/scripts/dsh_session_scan.mjs
++++ b/scripts/dsh_session_scan.mjs
+@@ -27,7 +27,7 @@
+  * rows (text-chunks / reasoning-chunks / tool-call-chunks) carry no usage,
+  * boundary, or route metadata, so they are skipped without expansion.
+  */
+-import { readdirSync, readFileSync, statSync } from 'node:fs'
++import { readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+ import { join } from 'node:path'
+ import { StringDecoder } from 'node:string_decoder'
+ import { constants, zstdDecompressSync } from 'node:zlib'
+@@ -40,11 +40,13 @@
+ function parseArgs(argv) {
+   let root = null
+   let modifiedSince = 0
++  let usageCache = null
+   for (let i = 0; i < argv.length; i += 1) {
+     if (argv[i] === '--root') root = argv[i + 1] ?? null
+     if (argv[i] === '--modified-since-ms') modifiedSince = Number(argv[i + 1])
+-  }
+-  return { root, modifiedSince }
++    if (argv[i] === '--usage-cache') usageCache = argv[i + 1] ?? null
++  }
++  return { root, modifiedSince, usageCache }
+ }
+
+ /** @param {number | null | undefined} value */
+@@ -180,7 +182,7 @@
+  * @param {Iterable<string>} lines
+  * @returns {{header: object|null, firstEndSeedSeq: number|null, usage: object[]}}
+  */
+-function processPlaintext(lines) {
++function processPlaintext(lines, usageSince) {
+   let header = null
+   let firstEndSeedSeq = null
+   const usage = []
+@@ -188,6 +190,8 @@
+   let model = null
+   for (const raw of lines) {
+     if (raw === '') continue
++    if (header && !raw.includes('"assistant/message"') && !raw.includes('"request/context"') &&
++        !raw.includes('"session/end-seed"')) continue
+     let obj
+     try {
+       obj = JSON.parse(raw)
+@@ -223,7 +227,7 @@
+     if (type === 'assistant/message') {
+       const data = obj.data ?? {}
+       const u = data.usage
+-      if (u !== null && typeof u === 'object') {
++      if (u !== null && typeof u === 'object' && Number(obj.time) >= usageSince) {
+         usage.push({
+           seq: safeCount(obj.seq),
+           time: safeCount(obj.time),
+@@ -258,14 +262,13 @@
+     )
+     return 3
+   }
+-  const { root, modifiedSince } = parseArgs(process.argv.slice(2))
++  const { root, modifiedSince, usageCache } = parseArgs(process.argv.slice(2))
+   if (root === null) {
+     console.error('dsh_session_scan: --root <sessions-directory> is required.')
+     return 2
+   }
+-  let entries
+   try {
+-    entries = readdirSync(root, { withFileTypes: true })
++    readdirSync(root, { withFileTypes: true })
+   } catch {
+     console.error(`dsh_session_scan: sessions root is not a readable directory: ${root}`)
+     return 2
+@@ -275,38 +278,48 @@
+   let sessions = 0
+   let usageRecords = 0
+   let tornSkipped = 0
++  let previous
++  if (usageCache) {
++    try {
++      const data = JSON.parse(readFileSync(usageCache, 'utf8'))
++      if (data.root === root && data.modifiedSince === modifiedSince) previous = data.sessions
++    } catch (error) {
++      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error
++    }
++  }
++  const current = {}
+   for (const file of files) {
+-    let buf
+-    try {
+-      if (modifiedSince > 0 && statSync(file).mtimeMs < modifiedSince) continue
+-      buf = readFileSync(file)
++    try {
++      const stats = usageCache || modifiedSince ? statSync(file) : null
++      if (stats && stats.mtimeMs < modifiedSince) continue
++      const before = previous?.[file]
++      const unchanged = before && before.ino === stats.ino && before.dev === stats.dev &&
++        before.size === stats.size && before.mtime === stats.mtimeMs && before.ctime === stats.ctimeMs
++      let record = unchanged ? before.record : null
++      if (!record) {
++        const buf = readFileSync(file)
++        const status = { tornSkipped: false }
++        const lines = sessionLines(decodedChunks(buf, file.endsWith('.zstd'), status))
++        const { header, firstEndSeedSeq, usage } = processPlaintext(lines, modifiedSince)
++        tornSkipped += status.tornSkipped ? 1 : 0
++        if (header === null) throw new Error('first line is not a session header record')
++        record = { kind: 'session', id: header.id, seedLength: header.seedLength, hasParent: header.hasParent,
++          origin: header.origin, firstEndSeedSeq, usage }
++      }
++      if (usageCache) {
++        current[file] = { ino: stats.ino, dev: stats.dev, size: stats.size, mtime: stats.mtimeMs, ctime: stats.ctimeMs, record }
++      }
++      usageRecords += record.usage.length
++      sessions += 1
++      process.stdout.write(`${JSON.stringify(record)}\n`)
+     } catch (error) {
+       errors.push({ path: file, message: error instanceof Error ? error.message : String(error) })
+-      continue
+-    }
+-    try {
+-      const status = { tornSkipped: false }
+-      const lines = sessionLines(decodedChunks(buf, file.endsWith('.zstd'), status))
+-      const { header, firstEndSeedSeq, usage } = processPlaintext(lines)
+-      tornSkipped += status.tornSkipped ? 1 : 0
+-      if (header === null) {
+-        errors.push({ path: file, message: 'first line is not a session header record' })
+-        continue
+-      }
+-      usageRecords += usage.length
+-      sessions += 1
+-      process.stdout.write(`${JSON.stringify({
+-        kind: 'session',
+-        id: header.id,
+-        seedLength: header.seedLength,
+-        hasParent: header.hasParent,
+-        origin: header.origin,
+-        firstEndSeedSeq,
+-        usage,
+-      })}\n`)
+-    } catch (error) {
+-      errors.push({ path: file, message: error instanceof Error ? error.message : String(error) })
+-    }
++    }
++  }
++  if (usageCache) {
++    const temporary = usageCache + '.tmp'
++    writeFileSync(temporary, JSON.stringify({ root, modifiedSince, sessions: current }), { mode: 0o600 })
++    renameSync(temporary, usageCache)
+   }
+   process.stdout.write(`${JSON.stringify({
+     kind: 'meta',

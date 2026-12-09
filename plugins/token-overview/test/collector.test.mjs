@@ -3,6 +3,7 @@ import test from 'node:test'
 import { appendFile, mkdtemp, mkdir, readFile, stat, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createServer } from 'node:http'
 import { apply, createCollector, FORECAST_INTERVAL_MS } from '../src/index.js'
 import { updateRollout } from '../src/intraday-codex.js'
 
@@ -42,11 +43,20 @@ const tokensByClient = { codex: 1000, claude: 1000, opencode: 1000, workbuddy: 1
 const exists = async name => {
  try {await readFile(join(root,name)); return true} catch(e) {if(e.code!=='ENOENT') throw e; return false}
 };
-if(args[0]==='hourly') {
+if(args[0]==='hourly'||args[0]==='models') {
  try {await readFile(join(root,'fail')); process.exit(2)} catch(e) {if(e.code!=='ENOENT') throw e}
  const client = args[args.indexOf('--client') + 1];
- console.log(JSON.stringify({ entries: [{ hour: today + ' 00:00', input: 100, output: 20,
-   cacheRead: tokensByClient[client] - 120 + (client === 'codex' && await exists('new-usage') ? 500 : 0), cacheWrite: 0, messageCount: 2, cost: 1 }] }));
+ const tokens = { input: 100, output: 20, cacheRead: tokensByClient[client] - 120 +
+   (client === 'codex' && await exists('new-usage') ? 500 : 0), cacheWrite: 0, reasoning: 0 };
+ if (args[0] === 'models') {
+   const model = client === 'codex' ? 'gpt-6.2-sol' : 'gemini';
+   const models = [[model, { provider: 'test', tokens, messages: 2, cost: 1 }]];
+   await writeFile(join(process.env.TOKSCALE_CONFIG_DIR, 'cache', 'tui-data-cache.json'), JSON.stringify({
+     enabledClients: [client], reportScope: { since: today, until: today },
+     data: { hourly: [{ datetime: today + ' 00:00:00', tokens, models, messageCount: 2, cost: 1 }],
+       daily: [{ date: today, sourceBreakdown: [[client, { models }]] }] }
+   }));
+ } else console.log(JSON.stringify({ entries: [{ hour: today + ' 00:00', ...tokens, messageCount: 2, cost: 1 }] }));
 } else {
  while (await exists('pause-full')) await new Promise(resolve => setTimeout(resolve, 20));
  const dir=args[args.indexOf('--out-dir')+1];
@@ -70,7 +80,7 @@ if(args[0]==='hourly') {
     assert.equal(initial.forecast.forecasts.all.hours[0].actual, 6000)
     assert.equal(initial.overview.ranges.today.metrics.processedTokens, 6000)
     assert.ok(JSON.parse(await readFile(join(root, 'hourly-history.json'))).days.length > 0)
-    assert.equal((await collector.reportData()).data.days.length, 1)
+    assert.equal(JSON.parse(await readFile(collector.reportData().file)).days.length, 1)
     await writeFile(join(root, 'pause-full'), '')
     const pendingFull = collector.refresh()
     try {
@@ -83,6 +93,9 @@ if(args[0]==='hourly') {
       assert.equal(live.forecast.forecasts.all.actual, 6500)
       assert.equal(live.forecast.forecasts.all.actualByType.cacheReadTokens, 5660)
       assert.equal(live.forecast.calculatedAt, initial.forecast.calculatedAt)
+      assert.equal(live.overview.ranges.today.metrics.processedTokens, 6500)
+      assert.equal(live.overview.ranges.today.models.find(row => row.id === 'gpt-6.2-sol').processedTokens, 1500)
+      assert.equal(live.usage[0].clients.find(row => row.client === 'codex').tokens.cacheRead, 1380)
       await writeFile(join(root, 'fail'), 'fail next scan')
       await collector.refreshForecast()
       assert.equal(collector.snapshot().forecast.generatedAt, live.forecast.generatedAt)
@@ -121,22 +134,23 @@ test('memory pressure defers new collection and cached report reads validate gen
     let handler
     apply({ webServer: { register(value) { handler = value.handler; return () => {} } }, effect(callback) { dispose = callback() } },
       { artifactRoot: root, resourcePressureFile: pressureFile })
-    const read = async headers => {
-      const result = { headers: {}, setHeader(k, v) { this.headers[k] = v }, end(body) { this.body = body } }
-      await handler({ method: 'GET', url: '/plugins/token-overview/api/report-data', headers }, result)
-      return result
-    }
+    const server = createServer(handler)
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    const closeCollector = dispose
+    dispose = async () => { await closeCollector(); await new Promise(resolve => server.close(resolve)) }
+    const read = headers => fetch('http://127.0.0.1:' + server.address().port + '/plugins/token-overview/api/report-data', { headers })
     let first
     for (let i=0; i<100; i++) {
       first = await read({})
-      if (first.statusCode === 200) break
+      if (first.status === 200) break
+      await first.text()
       await new Promise(resolve => setTimeout(resolve, 5))
     }
-    assert.equal(first.statusCode, 200)
-    assert.equal(JSON.parse(first.body).data.days[0], today)
-    const unchanged = await read({ 'if-modified-since': first.headers['Last-Modified'] })
-    assert.equal(unchanged.statusCode, 304)
-    assert.equal(unchanged.body, undefined)
+    assert.equal(first.status, 200)
+    assert.equal((await first.json()).data.days[0], today)
+    const unchanged = await read({ 'if-modified-since': first.headers.get('Last-Modified') })
+    assert.equal(unchanged.status, 304)
+    assert.equal(await unchanged.text(), '')
   } finally {
     if (dispose) await dispose()
     await collector.dispose()

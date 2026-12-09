@@ -1,7 +1,7 @@
 /** Today's forecast shares the report's platform filter and cached Host snapshot. */
 (() => {
   const LABELS = {
-    all: '全部平台', codex: 'Codex', claude: 'Claude Code', dsh: 'DSH', opencode: 'OpenCode', workbuddy: 'WorkBuddy', zcode: 'Zcode',
+    all: '全部平台', codex: 'Codex', claude: 'Claude Code', dsh: 'DeepSeek Harness', opencode: 'OpenCode', workbuddy: 'WorkBuddy', zcode: 'Zcode',
     'antigravity-cli': 'Antigravity CLI', 'antigravity-extension': 'Antigravity Extension',
   }
   const compact = value => value === null || value === undefined ? '—' : Math.abs(value) >= 1e8 ? (value / 1e8).toFixed(2) + '亿' : Math.abs(value) >= 1e4 ? (value / 1e4).toFixed(1) + '万' : Math.round(value).toLocaleString('zh-CN')
@@ -124,7 +124,7 @@
       const response = await fetch('/plugins/token-overview/api/forecast?live', { cache: 'no-store' })
       if (!response.ok) throw new Error('HTTP ' + response.status)
       const payload = await response.json()
-      const changed = !snapshot || lastError || payload.generatedAt !== snapshot.generatedAt ||
+      const changed = !snapshot || lastError || payload.generatedAt !== snapshot.generatedAt || payload.calculatedAt !== snapshot.calculatedAt ||
         payload.refreshing !== snapshot.refreshing || payload.stale !== snapshot.stale || payload.refreshError !== snapshot.refreshError
       lastError = undefined
       if (changed) render(payload)
@@ -139,8 +139,15 @@
     void refresh()
     timer = setInterval(() => { void refresh() }, 15000)
     document.addEventListener?.('visibilitychange', () => { if (!document.hidden) void refresh() })
-    window.addEventListener('pagehide', () => { stopped = true; clearInterval(timer); chart?.destroy() }, { once: true })
-    window.addEventListener('pageshow', event => { if (event.persisted) { stopped = false; void refresh(); timer = setInterval(() => { void refresh() }, 15000) } })
+    window.addEventListener('pagehide', () => { stopped = true; clearInterval(timer); chart?.destroy(); chart = undefined })
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) {
+        stopped = false
+        if (snapshot) render(snapshot)
+        void refresh()
+        timer = setInterval(() => { void refresh() }, 15000)
+      }
+    })
   }
   window.TokenDailyForecast = { render, start, refresh, setClient }
 })()

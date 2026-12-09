@@ -101,7 +101,11 @@ test('live call, cost and cache metrics use only elapsed hours', () => {
       return hour < 13 ? [2, .5, tokens / 4, tokens / 4, tokens / 4, tokens / 4] : [0, 0, 0, 0, 0, 0]
     }))]))
   const history = mergeForecastHistory(null, f.hourly, f.data, f.now)
-  const result = buildForecast(history, { now: f.now })
+  const memo = {}
+  const result = buildForecast(history, { now: f.now, memo })
+  const restarted = { saved: JSON.parse(JSON.stringify(memo.updated)) }
+  assert.deepEqual(buildForecast(history, { now: f.now, memo: restarted }), result)
+  assert.equal(restarted.updated, undefined)
   const breakdown = row => ({
     inputTokens: row.actual / 4, outputTokens: row.actual / 4,
     cacheReadTokens: row.actual / 4, cacheWriteTokens: row.actual / 4,
@@ -115,7 +119,7 @@ test('live call, cost and cache metrics use only elapsed hours', () => {
   f.hourly.cells.at(-1)[9][0] = 0
   f.hourly.clientMetrics.codex.at(-1)[9].fill(0)
   const rescanned = mergeForecastHistory(history, f.hourly, f.data, f.now + 180000)
-  const next = buildForecast(rescanned, { now: f.now + 180000 })
+  const next = buildForecast(rescanned, { now: f.now + 180000, memo: restarted })
   assert.deepEqual(next.forecasts.codex.actualByType, result.forecasts.codex.actualByType)
 })
 

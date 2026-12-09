@@ -18,8 +18,9 @@ The repair invalidates only OpenAI cache entries created by the older parser and
 
 ## Recent and streaming DSH session scans
 
-After applying the session-generations patch, apply the following patch to the same canonical Skill. The intraday scan skips sessions last written before the requested Shanghai date. The full scan still reads all sessions and processes one decoded frame at a time.
+After applying the session-generations patch, apply the following patch to the same canonical Skill. The intraday scan skips sessions last written before the requested Shanghai date. It reads usage from changed session files and reuses the current day's usage for unchanged files. The full scan reads all sessions and processes one decoded frame at a time.
 
 ```sh
 patch -p1 -d ~/.codex/skills/tokscale-token-report < plugins/token-overview/support/dsh-intraday-scope.patch
+patch -p1 -d ~/.codex/skills/tokscale-token-report < plugins/token-overview/support/dsh-intraday-cache.patch
 ```

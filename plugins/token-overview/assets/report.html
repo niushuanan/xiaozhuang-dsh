@@ -947,8 +947,10 @@ var TokenModels = (() => {
   var model_data_exports = {};
   __export(model_data_exports, {
     MODEL_METRICS: () => MODEL_METRICS,
+    applyUsageDay: () => applyUsageDay,
     filterDashboard: () => filterDashboard,
     groupModels: () => groupModels,
+    matchingModels: () => matchingModels,
     normalizeDashboard: () => normalizeDashboard,
     normalizeModelId: () => normalizeModelId
   });
@@ -991,13 +993,109 @@ var TokenModels = (() => {
     }
     return { ...data, modelCatalog: [...rows.values()], dailyModels };
   }
-  function filterDashboard(data, { query = "", vendor = "all", model = "all" } = {}) {
+  var VENDORS = [
+    ["DeepSeek", /deepseek/],
+    ["\u6708\u4E4B\u6697\u9762 Moonshot", /kimi|^k[23](?:$|[-[])|moonshot/],
+    ["\u667A\u8C31 AI", /(?:^|[/_.-])glm(?:$|[/_.-]|\d)|chatglm/],
+    ["\u963F\u91CC\u5DF4\u5DF4 Qwen", /qwen|(?:^|[/_.-])qwq(?:$|[/_.-]|\d)/],
+    ["MiniMax", /minimax/],
+    ["xAI", /grok|^xai(?:$|[/_.-])/],
+    ["Anthropic", /claude/],
+    ["Google", /gemini|gemma/],
+    ["\u5C0F\u7C73 MiMo", /(?:^|[/_.-])mimo(?:$|[/_.-]|\d)/],
+    ["NVIDIA", /nemotron/],
+    ["Meta", /llama/],
+    ["Mistral AI", /mistral|codestral|ministral/],
+    ["OpenAI", /(?:^|[/_.-])gpt(?:$|[/_.-]|\d)|^(?:codex|o[134])(?:$|[/_.-]|\d)/],
+    ["\u817E\u8BAF\u6DF7\u5143", /hunyuan/],
+    ["\u5B57\u8282\u8DF3\u52A8", /doubao/],
+    ["\u767E\u5EA6", /ernie/],
+    ["Microsoft", /(?:^|[/_.-])phi(?:$|[/_.-]|\d)/],
+    ["Amazon", /(?:^|[/_.-])nova(?:$|[/_.-]|\d)/],
+    ["Cohere", /(?:^|[/_.-])command(?:$|[/_.-])/]
+  ];
+  var PROVIDERS = [
+    ["OpenAI", /openai/],
+    ["DeepSeek", /deepseek/],
+    ["\u6708\u4E4B\u6697\u9762 Moonshot", /moonshot|kimi-coding/],
+    ["\u667A\u8C31 AI", /zhipu|zai/],
+    ["\u963F\u91CC\u5DF4\u5DF4 Qwen", /qwen|bailian|dashscope|alibaba/],
+    ["MiniMax", /minimax/],
+    ["xAI", /xai/],
+    ["Anthropic", /anthropic/],
+    ["Google", /google|gemini/],
+    ["\u817E\u8BAF\u6DF7\u5143", /tencent|hunyuan/],
+    ["\u5B57\u8282\u8DF3\u52A8", /bytedance|volcengine|doubao/],
+    ["\u767E\u5EA6", /baidu|qianfan|ernie/],
+    ["Microsoft", /azure|microsoft/],
+    ["Amazon", /amazon|bedrock|aws/],
+    ["Cohere", /cohere/]
+  ];
+  function modelVendor(model, provider) {
+    if (["unknown", "other", "<synthetic>"].includes(model)) return "\u5176\u4ED6\u5382\u5546";
+    return VENDORS.find(([, pattern]) => pattern.test(model))?.[0] ?? PROVIDERS.find(([, pattern]) => pattern.test(provider.toLowerCase()))?.[0] ?? "\u5176\u4ED6\u5382\u5546";
+  }
+  function applyUsageDay(data, day) {
+    let index = data.days.indexOf(day.date);
+    if (index === -1) {
+      index = data.days.findIndex((date) => date > day.date);
+      if (index === -1) index = data.days.length;
+      data.days.splice(index, 0, day.date);
+      for (const series of [data.dailyTotals, ...Object.values(data.dailyClients), ...Object.values(data.dailyModels)]) {
+        for (const key of MODEL_METRICS) series[key].splice(index, 0, 0);
+      }
+    } else {
+      for (const series of [data.dailyTotals, ...Object.values(data.dailyClients), ...Object.values(data.dailyModels)]) {
+        for (const key of MODEL_METRICS) series[key][index] = 0;
+      }
+    }
+    const catalog = new Map(data.modelCatalog.map((item) => [item.label, item]));
+    for (const { client, modelId, providerId = "unknown", tokens, messages, cost } of day.clients) {
+      const model = normalizeModelId(modelId);
+      const label = `${client}/${model}`;
+      if (!catalog.has(label)) {
+        const item = { label, model, client, provider: providerId, vendor: modelVendor(model, providerId), aliases: [modelId] };
+        data.modelCatalog.push(item);
+        catalog.set(label, item);
+      }
+      const aliases = catalog.get(label).aliases;
+      if (!aliases.includes(modelId)) aliases.push(modelId);
+      if (!data.clients.includes(client)) data.clients.push(client);
+      const modelSeries = data.dailyModels[label] ??= emptySeries(data.days.length);
+      const clientSeries = data.dailyClients[client] ??= emptySeries(data.days.length);
+      const inputTokens = Number(tokens.input) || 0;
+      const outputTokens = Number(tokens.output) || 0;
+      const cacheReadTokens = Number(tokens.cacheRead) || 0;
+      const cacheWriteTokens = Number(tokens.cacheWrite) || 0;
+      const metrics = {
+        inputTokens,
+        outputTokens,
+        cacheReadTokens,
+        cacheWriteTokens,
+        nonCacheTokens: inputTokens + outputTokens,
+        processedTokens: inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens,
+        reasoningTokens: Number(tokens.reasoning) || 0,
+        calls: Number(messages) || 0,
+        cost: Number(cost) || 0
+      };
+      for (const series of [data.dailyTotals, clientSeries, modelSeries]) {
+        for (const key of MODEL_METRICS) series[key][index] += metrics[key];
+      }
+    }
+    return { ...data };
+  }
+  function matchingModels(catalog, { query = "", vendor = "all", model = "all" } = {}) {
+    if (!query.trim() && vendor === "all" && model === "all") return catalog;
     const terms = normalizeModelId(query.trim() || " ").split(/[\s/-]+/).filter(Boolean);
-    if (!query.trim() && vendor === "all" && model === "all") return data;
-    const modelCatalog = (data.modelCatalog || []).filter((item) => {
+    return catalog.filter((item) => {
       const text = normalizeModelId([item.model, ...item.aliases || [], item.vendor, item.provider, item.client].join(" "));
       return (!query.trim() || terms.every((term) => text.includes(term))) && (vendor === "all" || item.vendor === vendor) && (model === "all" || item.model === model);
     });
+  }
+  function filterDashboard(data, filters) {
+    const catalog = data.modelCatalog || [];
+    const modelCatalog = matchingModels(catalog, filters);
+    if (modelCatalog === catalog) return data;
     const length = data.days?.length || 0;
     const dailyTotals = emptySeries(length);
     const dailyClients = Object.fromEntries((data.clients || []).map((client) => [client, emptySeries(length)]));
@@ -1522,6 +1620,7 @@ var TokenRanking = (() => {
 })();
 /* token-ranking:end */
     let BASE_DATA = TokenModels.normalizeDashboard(window.__TOKSCALE_DATA__);
+    window.__TOKSCALE_DATA__ = undefined;
     let DATA = BASE_DATA;
     const METRIC_KEYS = [
       'processedTokens', 'nonCacheTokens', 'inputTokens', 'outputTokens',
@@ -1538,14 +1637,16 @@ var TokenRanking = (() => {
     };
     const CLIENT_ORDER = ['codex', 'claude', 'opencode', 'workbuddy', 'zcode'];
     const CLIENT_NAMES = {
-      dsh: 'DSH', codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', zcode: 'Zcode', workbuddy: 'WorkBuddy',
+      dsh: 'DeepSeek Harness', codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', zcode: 'Zcode', workbuddy: 'WorkBuddy',
       'antigravity-cli': 'Antigravity CLI', 'antigravity-extension': 'Antigravity Extension',
     };
     const state = { start: '', end: '', client: 'all', grain: 'day', momentumView: 'trend', momentumWindow: 7, showAllModels: false, modelView: 'summary', modelMetric: 'tokens', tokenStack: 'type', costStack: 'client', cumulativeMetric: 'processedTokens', composition: 'client', calendarMetric: 'processedTokens', focusedMilestone: null, modelQuery: '', vendor: 'all', model: 'all' };
     const TOP_MODEL_STACK = 12;
     let usageRanking;
     let tokenChart;
-    let forecastSnapshot;
+    let liveDays = [];
+    const appliedDays = new Map();
+    let historicalAt = reportTime(BASE_DATA?.meta?.generatedAt);
     let costChart;
     const pickerChoices = { vendor: [], model: [] };
     let openPicker = null;
@@ -1769,12 +1870,12 @@ var TokenRanking = (() => {
       const indices = activeIndices();
       const active = BASE_DATA.modelCatalog.filter(item =>
         (state.client === 'all' || item.client === state.client)
-        && totalsFor(BASE_DATA.dailyModels[item.label], indices).processedTokens > 0);
+        && indices.some(index => BASE_DATA.dailyModels[item.label].processedTokens[index] > 0));
       if (!document.getElementById('vendorFilter')) return;
       const vendors = [...new Set(active.map(item => item.vendor || '其他厂商'))].sort();
       if (state.vendor !== 'all' && !vendors.includes(state.vendor)) vendors.push(state.vendor);
-      const matching = TokenModels.filterDashboard({ ...BASE_DATA, modelCatalog: active }, { query: state.modelQuery, vendor: state.vendor });
-      const models = [...new Set(matching.modelCatalog.map(item => item.model))].sort();
+      const matching = TokenModels.matchingModels(active, { query: state.modelQuery, vendor: state.vendor });
+      const models = [...new Set(matching.map(item => item.model))].sort();
       if (state.model !== 'all' && !models.includes(state.model)) models.push(state.model);
       pickerChoices.vendor = [{ value: 'all', label: '全部厂商' }, ...vendors.map(vendor => ({
         value: vendor, label: vendor, color: VENDOR_COLORS[vendor] || '#b9bbbf',
@@ -1789,9 +1890,7 @@ var TokenRanking = (() => {
         renderPickerOptions(kind);
       }
       DATA = TokenModels.filterDashboard(BASE_DATA, { query: state.modelQuery, vendor: state.vendor, model: state.model });
-      const count = new Set(DATA.modelCatalog.filter(item =>
-        (state.client === 'all' || item.client === state.client)
-        && totalsFor(DATA.dailyModels[item.label], indices).processedTokens > 0).map(item => item.model)).size;
+      const count = state.model === 'all' ? models.length : Number(matching.some(item => item.model === state.model));
       document.getElementById('modelFilterSummary').textContent = count ? `${count} 个模型` : '无匹配模型';
       document.getElementById('clearModelFilters').hidden = !state.modelQuery && state.vendor === 'all' && state.model === 'all';
     }
@@ -1915,21 +2014,9 @@ var TokenRanking = (() => {
       return { series, seriesOf };
     }
 
-    function tokenChartObservation(indices) {
-      if (state.tokenStack !== 'type' || state.modelQuery.trim() || state.vendor !== 'all' || state.model !== 'all') return;
-      const row = forecastSnapshot?.forecasts?.[state.client];
-      if (!row?.actualByType || forecastSnapshot.date !== shanghaiDay.format(new Date())) return;
-      const reportAt = new Date(DATA.meta?.generatedAt ?? window.__REPORT_GENERATION__ ?? 0).getTime();
-      const lastDay = DATA.days.at(-1);
-      const followsToday = state.end === lastDay && forecastSnapshot.date > lastDay;
-      if (forecastSnapshot.generatedAt < reportAt || (!followsToday && !indices.some(index => DATA.days[index] === forecastSnapshot.date))) return;
-      return row;
-    }
-
-    function renderTokenChart(indices, refresh = false) {
+    function renderTokenChart(indices) {
       const stackByModel = state.tokenStack === 'model';
       const stackByVendor = state.tokenStack === 'vendor';
-      const observation = tokenChartObservation(indices);
       let series;
       let seriesOf;
       if (stackByModel) {
@@ -1945,11 +2032,11 @@ var TokenRanking = (() => {
         const labels = ['普通输入', '缓存读取', '缓存写入', '输出'];
         series = metrics.map((key, index) => ({ id: key, label: labels[index], color: COLORS[index % COLORS.length] }));
         const source = sourceForClient(state.client);
-        seriesOf = (id, index) => observation && DATA.days[index] === forecastSnapshot.date
-          ? observation.actualByType[id] : number(source[id]?.[index]);
+        seriesOf = (id, index) => number(source[id]?.[index]);
       }
       if (!series.length) {
         if (tokenChart) tokenChart.destroy();
+        tokenChart = undefined;
         document.getElementById('tokenChartMeta').textContent = '';
         document.getElementById('tokenCaption').textContent = '当前筛选范围没有 Token 数据';
         return;
@@ -1960,23 +2047,20 @@ var TokenRanking = (() => {
         if (!buckets.has(label)) buckets.set(label, Object.fromEntries(series.map((item) => [item.id, 0])));
         for (const item of series) buckets.get(label)[item.id] += seriesOf(item.id, index);
       }
-      if (observation && forecastSnapshot.date > DATA.days.at(-1)) {
-        const label = grainKey(forecastSnapshot.date);
-        const bucket = buckets.get(label) || {};
-        for (const { id } of series) bucket[id] = number(bucket[id]) + observation.actualByType[id];
-        buckets.set(label, bucket);
-      }
       const labels = [...buckets.keys()];
-      if (refresh && tokenChart) {
+      const datasets = series.map(item => ({
+        label: item.label, data: labels.map(label => buckets.get(label)[item.id]),
+        backgroundColor: item.color, borderWidth: 0, barPercentage: .88, categoryPercentage: .92,
+      }));
+      if (tokenChart && datasets.length === tokenChart.data.datasets.length &&
+        datasets.every((item, i) => item.label === tokenChart.data.datasets[i].label)) {
         tokenChart.data.labels = labels;
-        series.forEach(({ id }, index) => { tokenChart.data.datasets[index].data = labels.map(label => buckets.get(label)[id]); });
+        datasets.forEach((item, i) => { tokenChart.data.datasets[i].data = item.data; });
         tokenChart.update('none');
       } else {
-        if (tokenChart) tokenChart.destroy();
+        tokenChart?.destroy();
         tokenChart = new Chart(document.getElementById('tokenChart'), {
-          type: 'bar',
-          data: { labels, datasets: series.map((item) => ({ label: item.label, data: labels.map((label) => buckets.get(label)[item.id]), backgroundColor: item.color, borderWidth: 0, barPercentage: .88, categoryPercentage: .92 })) },
-          options: chartOptions({ stacked: true })
+          type: 'bar', data: { labels, datasets }, options: chartOptions({ stacked: true }),
         });
       }
       document.getElementById('tokenChartMeta').textContent = stackByModel
@@ -1986,9 +2070,7 @@ var TokenRanking = (() => {
           : (state.client === 'all' ? '全部平台 Token 组成' : `${clientName(state.client)} Token 组成`);
       const peak = labels.map((label, index) => ({ label, value: series.reduce((total, item) => total + number(buckets.get(label)[item.id]), 0) })).sort((a, b) => b.value - a.value)[0];
       const peakText = peak ? `${peak.label} · 峰值 ${fmtInt(peak.value)} Token` : '当前筛选范围没有 Token 数据';
-      document.getElementById('tokenCaption').textContent = observation
-        ? `今天截至 ${shanghaiTime.format(forecastSnapshot.generatedAt)} · ${fmtInt(observation.actual)} Token · ${peakText}`
-        : peakText;
+      document.getElementById('tokenCaption').textContent = peakText;
     }
 
     function lineChartOptions() {
@@ -2991,17 +3073,42 @@ var TokenRanking = (() => {
       caption('lifecycleCaption', `共 ${rows.length} 个模型在区间内出现，展示用量最高的 ${visible.length} 个${rows.length > visible.length ? `（其余 ${rows.length - visible.length} 个已省略）` : ''} · ${fresh} 个在区间后半段才首次出现 · ${dormant} 个在最近 ${Math.min(14, span + 1)} 期内没有新记录`);
     }
 
+    const analytics = new Map([
+      ['growth-section', renderCumulative], ['momentum-section', renderMomentum],
+      ['composition-section', renderComposition], ['concentration-section', renderConcentration],
+      ['cost-anatomy-section', renderCostAnatomy], ['calendar-section', renderCalendar],
+      ['anomaly-section', renderAnomaly], ['efficiency-section', renderEfficiency],
+      ['share-section', renderShare], ['lifecycle-section', renderLifecycle],
+    ]);
+    const analyticsInView = new Set();
+    const analyticsDirty = new Set();
+    let analyticsObserver;
+    let chartIndices;
+
+    function drawVisibleAnalytics() {
+      for (const id of analyticsInView) {
+        if (analyticsDirty.delete(id)) analytics.get(id)(chartIndices);
+      }
+    }
+
     function renderAnalytics(indices) {
-      renderCumulative(indices);
-      renderMomentum(indices);
-      renderComposition(indices);
-      renderConcentration(indices);
-      renderCostAnatomy(indices);
-      renderCalendar(indices);
-      renderAnomaly(indices);
-      renderEfficiency(indices);
-      renderShare(indices);
-      renderLifecycle(indices);
+      chartIndices = indices;
+      if (typeof IntersectionObserver !== 'function') {
+        for (const render of analytics.values()) render(indices);
+        return;
+      }
+      for (const id of analytics.keys()) analyticsDirty.add(id);
+      if (!analyticsObserver) {
+        analyticsObserver = new IntersectionObserver(entries => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) analyticsInView.add(entry.target.id);
+            else analyticsInView.delete(entry.target.id);
+          }
+          drawVisibleAnalytics();
+        }, { rootMargin: '300px 0px' });
+        for (const id of analytics.keys()) analyticsObserver.observe(document.getElementById(id));
+      }
+      drawVisibleAnalytics();
     }
 
     function refreshRanking() {
@@ -3012,6 +3119,7 @@ var TokenRanking = (() => {
       window.TokenDailyForecast?.setClient(state.client);
       if (!DATA || !window.Chart) return;
       renderModelFilters();
+      updateReportTimestamp();
       const indices = activeIndices();
       renderScope(indices);
       renderKPIs(indices);
@@ -3027,13 +3135,15 @@ var TokenRanking = (() => {
       else if (!(DATA?.meta?.report?.warnings || []).length) setNotice('');
     }
 
-    function setRange(start, end) {
+    function setRange(start, end, followLatest = false, quickDays = 0) {
       if (!start || !end || start > end) {
         setNotice('开始日期不能晚于结束日期。');
         return;
       }
       const min = DATA.days[0];
       const max = DATA.days[DATA.days.length - 1];
+      state.followLatest = followLatest;
+      state.quickDays = quickDays;
       state.start = start < min ? min : start;
       state.end = end > max ? max : end;
       document.getElementById('startDate').value = state.start;
@@ -3041,15 +3151,65 @@ var TokenRanking = (() => {
       renderAll();
     }
 
-    function updateReportTimestamp(fallback) {
+    function reportTime(value) {
+      if (typeof value === 'number') return value;
+      return Date.parse(value && (/[Zz]|[+-]\d\d:\d\d$/.test(value) ? value : value + '+08:00'));
+    }
+
+    function updateReportTimestamp() {
       const asOf = document.getElementById('asOf');
       if (!asOf) return;
-      const date = new Date(DATA.meta?.generatedAt ?? fallback ?? NaN);
-      const cutoff = Number.isNaN(date.getTime()) ? DATA.days.at(-1) : new Intl.DateTimeFormat('zh-CN', {
-        timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
-        hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-      }).format(date);
-      asOf.textContent = `报表截至 ${cutoff}（北京时间）`;
+      const latest = liveDays.at(-1);
+      const cutoff = latest ? latest.observedAt : historicalAt;
+      if (!cutoff) return;
+      const date = shanghaiDay.format(new Date(cutoff));
+      const time = shanghaiTime.format(cutoff);
+      const index = latest && DATA.days.indexOf(latest.date);
+      const total = latest && number(sourceForClient(state.client).processedTokens?.[index]);
+      asOf.textContent = latest && index >= 0
+        ? `今日已用 ${fmtInt(total)} Token · 截至 ${date} ${time}（北京时间）`
+        : `报表截至 ${date} ${time}（北京时间）`;
+    }
+
+    function updateReportRange(previousEnd) {
+      const min = BASE_DATA.days[0];
+      const max = BASE_DATA.days.at(-1);
+      if (state.end === previousEnd && state.followLatest) {
+        state.end = max;
+        if (state.quickDays) {
+          const start = parseDate(max);
+          start.setUTCDate(start.getUTCDate() - state.quickDays + 1);
+          state.start = dateIso(start) < min ? min : dateIso(start);
+        }
+      }
+      for (const id of ['startDate', 'endDate']) {
+        const input = document.getElementById(id);
+        input.min = min;
+        input.max = max;
+      }
+      document.getElementById('startDate').value = state.start;
+      document.getElementById('endDate').value = state.end;
+    }
+
+    function applyLiveUsage(days, replaceHistory = false, previousEnd = BASE_DATA.days.at(-1)) {
+      liveDays = days;
+      let changed = replaceHistory;
+      const clientCount = BASE_DATA.clients.length;
+      for (const day of days) {
+        if (appliedDays.get(day.date) === day.revision) continue;
+        if (day.date < BASE_DATA.days.at(-1) && BASE_DATA.days.includes(day.date) && day.observedAt <= historicalAt) continue;
+        BASE_DATA = TokenModels.applyUsageDay(BASE_DATA, day);
+        appliedDays.set(day.date, day.revision);
+        changed ||= day.date >= state.start && (day.date <= state.end || state.followLatest);
+      }
+      if (!changed && previousEnd === BASE_DATA.days.at(-1)) {
+        updateReportTimestamp();
+        return;
+      }
+      DATA = BASE_DATA;
+      updateReportRange(previousEnd);
+      if (replaceHistory || clientCount !== BASE_DATA.clients.length) renderFilters();
+      renderAll();
     }
 
     function initialize() {
@@ -3067,6 +3227,7 @@ var TokenRanking = (() => {
       const initial = DATA?.meta?.report?.initialRange || {};
       state.start = initial.start && initial.start >= min ? initial.start : min;
       state.end = initial.end && initial.end <= max ? initial.end : max;
+      state.followLatest = state.end === max;
       const startInput = document.getElementById('startDate');
       const endInput = document.getElementById('endDate');
       for (const input of [startInput, endInput]) { input.min = min; input.max = max; }
@@ -3110,11 +3271,11 @@ var TokenRanking = (() => {
       document.querySelectorAll('[data-range]').forEach((button) => button.addEventListener('click', () => {
         const value = button.dataset.range;
         const latest = DATA.days[DATA.days.length - 1];
-        if (value === 'all') return setRange(DATA.days[0], latest);
+        if (value === 'all') return setRange(DATA.days[0], latest, true);
         const end = parseDate(latest);
         const start = new Date(end);
         start.setUTCDate(start.getUTCDate() - Number(value) + 1);
-        setRange(dateIso(start), latest);
+        setRange(dateIso(start), latest, true, Number(value));
       }));
       document.querySelectorAll('[data-grain]').forEach((button) => button.addEventListener('click', () => {
         state.grain = button.dataset.grain;
@@ -3155,44 +3316,36 @@ var TokenRanking = (() => {
     let reportPollBusy = false;
     async function refreshReportData() {
       if (reportPollBusy || document.hidden) return;
-      refreshRanking();
       reportPollBusy = true;
       try {
-        const headers = window.__REPORT_GENERATION__ ? { 'If-Modified-Since': new Date(window.__REPORT_GENERATION__).toUTCString() } : {};
+        const headers = historicalAt ? { 'If-Modified-Since': new Date(historicalAt).toUTCString() } : {};
         const response = await fetch('/plugins/token-overview/api/report-data', { cache: 'no-store', headers });
         if (!response.ok) return;
         const payload = await response.json();
-        if (!payload.data?.days?.length || payload.generatedAt === window.__REPORT_GENERATION__) return;
-        const followingToday = state.end === DATA.days[DATA.days.length - 1];
+        if (!payload.data?.days?.length || payload.generatedAt <= historicalAt) return;
+        const previousEnd = BASE_DATA.days.at(-1);
         BASE_DATA = TokenModels.normalizeDashboard(payload.data);
-        DATA = BASE_DATA;
-        window.__REPORT_GENERATION__ = payload.generatedAt;
-        if (followingToday) state.end = DATA.days[DATA.days.length - 1];
-        for (const id of ['startDate', 'endDate']) {
-          const input = document.getElementById(id);
-          input.min = DATA.days[0];
-          input.max = DATA.days[DATA.days.length - 1];
-        }
-        document.getElementById('endDate').value = state.end;
-        updateReportTimestamp(payload.generatedAt);
-        renderAll();
+        historicalAt = payload.generatedAt;
+        appliedDays.clear();
+        applyLiveUsage(liveDays, true, previousEnd);
       } catch (error) { /* Keep the last complete report while the local service reconnects. */ }
       finally { reportPollBusy = false; }
     }
-    let reportPoll = setInterval(() => { void refreshReportData(); }, 30000);
-    window.addEventListener('pagehide', () => { clearInterval(reportPoll); });
-    window.addEventListener('pageshow', event => {
-      if (event.persisted) { reportPoll = setInterval(() => { void refreshReportData(); }, 30000); void refreshReportData(); }
-    });
-    window.TokenDailyForecast?.start(payload => {
-      const observedAt = forecastSnapshot?.generatedAt;
-      forecastSnapshot = payload;
-      if (payload.generatedAt !== observedAt && DATA?.days?.length && window.Chart && state.tokenStack === 'type') {
-        renderTokenChart(activeIndices(), true);
+    try {
+      initialize();
+      if (BASE_DATA?.days?.length && window.Chart && /^https?:$/.test(window.location.protocol)) {
+        let reportPoll = setInterval(() => { void refreshReportData(); }, 30000);
+        window.addEventListener('pagehide', () => { clearInterval(reportPoll); });
+        window.addEventListener('pageshow', event => {
+          if (event.persisted) {
+            reportPoll = setInterval(() => { void refreshReportData(); }, 30000);
+            void refreshReportData();
+          }
+        });
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshReportData(); });
+        window.TokenDailyForecast?.start(payload => { if (payload.usage) applyLiveUsage(payload.usage); });
       }
-    });
-    try { initialize(); }
-    catch (error) { setNotice('仪表盘渲染失败：' + (error?.message || String(error))); }
+    } catch (error) { setNotice('仪表盘渲染失败：' + (error?.message || String(error))); }
   </script>
 </body>
 </html>

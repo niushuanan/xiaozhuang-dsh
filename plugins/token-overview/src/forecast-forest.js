@@ -34,6 +34,10 @@ export function fitHourlyForest(days, client, date, contextAt = (target, cut) =>
   return { forest, days: trainingDays.length, positiveDays: positive.length, rows: x.length }
 }
 
+export function loadHourlyForest(model) {
+  return model && { forest: RandomForestRegression.load(model) }
+}
+
 /** Each target hour is predicted directly from observed covariates, without recursive forecasts. */
 export function forestHours(model, context) {
   if (!model || context.cut >= 24) return null

@@ -28,7 +28,7 @@ export function createForecastService({ timeoutMs = 60000 } = {}) {
     return current
   }
   return {
-    calculate(history, accuracy, now) {
+    calculate(input) {
       if (disposed) return Promise.reject(new Error('Token forecast service disposed'))
       if (pending) return Promise.reject(new Error('Token forecast calculation already running'))
       return new Promise((resolve, reject) => {
@@ -44,7 +44,7 @@ export function createForecastService({ timeoutMs = 60000 } = {}) {
             error => request.reject(error),
           )
         }, timeoutMs)
-        try { current.postMessage({ history, accuracy, now }) }
+        try { current.postMessage(input) }
         catch (error) { clearTimeout(request.timer); pending = undefined; reject(error) }
       })
     },

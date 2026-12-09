@@ -280,36 +280,30 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         void load()
         const timer = window.setInterval(() => { void load() }, POLL_MS)
-        return () => { window.clearInterval(timer) }
+        const onVisible = () => { if (!document.hidden) void load() }
+        document.addEventListener('visibilitychange', onVisible)
+        return () => {
+          window.clearInterval(timer)
+          document.removeEventListener('visibilitychange', onVisible)
+        }
       }, [load])
 
       const overview = snapshot?.overview
-      const range = overview?.ranges?.[rangeId]
-      const observed = rangeId === 'today' && snapshot?.forecast?.date === reportDate()
-        ? snapshot.forecast.forecasts.all
-        : undefined
-      const types = observed?.actualByType
-      const metrics = range && types ? {
-        ...range.metrics,
-        ...types,
-        processedTokens: observed.actual,
-        nonCacheTokens: types.inputTokens + types.outputTokens,
-        calls: observed.calls.actual ?? range.metrics.calls,
-        cost: observed.cost.actual ?? range.metrics.cost,
-        cacheRatio: observed.cost.cacheRatio || 0,
-        activeDays: Number(observed.actual > 0),
-      } : range?.metrics
+      const selectedRange = overview?.ranges?.[rangeId]
+      const range = rangeId === 'today' && selectedRange?.range?.start !== reportDate() ? undefined : selectedRange
+      const metrics = range?.metrics
+      const cutoff = range?.generatedAt ?? overview?.generatedAt
       return React.createElement('div', { className: 'to-root', 'aria-busy': snapshot?.refreshing || undefined },
         React.createElement(SettingsSectionHeader, {
           title: 'Token 总览',
           description: overview === undefined ? '统一查看这台电脑上的 AI 模型处理量、缓存、调用与成本。' : overview.clients.join(' · '),
         }),
-        React.createElement('div', { className: 'to-freshness' }, overview ? `用量截至 ${clock(observed ? snapshot.forecast.generatedAt : overview.generatedAt)}（北京时间）` : '等待首份数据'),
+        React.createElement('div', { className: 'to-freshness' }, range ? `用量截至 ${clock(cutoff)}（北京时间）` : '正在采集用量'),
         React.createElement('div', { className: 'to-ranges', role: 'group', 'aria-label': '统计范围' }, RANGE_OPTIONS.map(option =>
           React.createElement('button', { key: option.id, type: 'button', className: 'to-range', 'aria-pressed': rangeId === option.id, onClick: () => setRangeId(option.id) }, option.label))),
         networkError && overview === undefined
           ? React.createElement('div', { className: 'to-error', role: 'alert' }, '暂时无法连接用量服务；后台会继续重试。')
-          : metrics === undefined ? React.createElement('div', { className: 'to-empty' }, '正在生成第一份 Token 总览，完成后会自动出现。')
+            : metrics === undefined ? React.createElement('div', { className: 'to-empty' }, '正在采集 Token 用量，完成后会自动显示。')
             : React.createElement(React.Fragment, null,
               React.createElement('section', { className: 'to-summary', 'aria-label': '核心指标' },
                 React.createElement('div', { className: 'to-summary-head' }, React.createElement('span', { className: 'to-eyebrow' }, '核心指标'), React.createElement('span', { className: 'to-period' }, `${rangeCopy(rangeId, range.range)} · 活跃 ${metrics.activeDays}/${metrics.totalDays} 天`)),
@@ -320,7 +314,7 @@ window.__ModuleLoader__.load({
                   React.createElement(Kpi, { label: 'API 等价成本', value: money(metrics.cost), note: '统一公开价估算' })),
                 React.createElement(Breakdown, { metrics }),
                 React.createElement(UsageJourney, { journey: overview.journey, reportUrl: snapshot?.reportUrl })),
-              React.createElement(Trend, { range, rangeId, updatedAt: snapshot?.updatedAt, forecast: snapshot?.forecast, forecastDelayed: networkError || snapshot?.forecastStale || Boolean(snapshot?.forecastError) }),
+              React.createElement(Trend, { range, rangeId, updatedAt: cutoff, forecast: snapshot?.forecast, forecastDelayed: networkError || snapshot?.forecastStale || Boolean(snapshot?.forecastError) }),
               React.createElement(RankedList, { title: '客户端明细', rows: range.clients, model: false }),
               React.createElement(RankedList, { title: '模型明细', rows: range.models, model: true }),
               React.createElement(Coverage, { overview })),

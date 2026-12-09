@@ -70,7 +70,7 @@ test('momentum breaks down platforms, cache reuse and model calls within the cur
     setInterval: () => 1, clearInterval() {}, Intl, Date,
   })
   assert.deepEqual(Array.from(views.platforms.Codex), [400, 60])
-  assert.deepEqual(Array.from(views.platforms.DSH), [130, 10])
+  assert.deepEqual(Array.from(views.platforms['DeepSeek Harness']), [130, 10])
   assert.deepEqual(Array.from(views.cache['缓存读取']), [200, 20])
   assert.deepEqual(Array.from(views.cache['缓存写入']), [20, 0])
   assert.ok(Math.abs(views.cache['缓存读取占输入'][0] - 100 * 200 / 360) < 1e-10)
@@ -130,60 +130,45 @@ test('model chart combines the same model across platforms without losing tokens
   assert.equal(result.cost, 6)
 })
 
-test('Token consumption replaces today with the latest measured types in the forecast', async () => {
+test('the latest contribution supplies the report total, token types, model and vendor', async () => {
   const page = await readFile(new URL('../assets/report.html', import.meta.url), 'utf8')
   const source = page.match(/<script>\s*([\s\S]*?)<\/script>/)[1]
   const data = {
-    days: ['2026-12-08', '2026-12-09'],
+    days: ['2026-12-09'], clients: ['codex'], modelCatalog: [],
     meta: { generatedAt: '2026-12-09T11:37:00Z' },
-    dailyTotals: { inputTokens: [50, 45], cacheReadTokens: [500, 400], cacheWriteTokens: [5, 0], outputTokens: [10, 5] },
-    dailyClients: { codex: { inputTokens: [40, 30], cacheReadTokens: [480, 300], cacheWriteTokens: [3, 0], outputTokens: [8, 4] } },
+    dailyTotals: Object.fromEntries([
+      'processedTokens', 'nonCacheTokens', 'inputTokens', 'outputTokens', 'reasoningTokens',
+      'cost', 'calls', 'cacheReadTokens', 'cacheWriteTokens',
+    ].map(key => [key, [0]])),
+    dailyClients: {},
   }
-  const payload = {
-    date: data.days.at(-1),
-    generatedAt: Date.parse('2026-12-09T12:30:00Z'),
-    forecasts: {
-      all: { actual: 920, actualByType: { inputTokens: 60, cacheReadTokens: 844, cacheWriteTokens: 4, outputTokens: 12 } },
-      codex: { actual: 640, actualByType: { inputTokens: 40, cacheReadTokens: 590, cacheWriteTokens: 2, outputTokens: 8 } },
-    },
+  const observedAt = Date.parse('2026-12-09T16:03:00Z')
+  const day = {
+    date: '2026-12-10', observedAt, revision: observedAt,
+    clients: [{ client: 'codex', modelId: 'gpt-6.2-sol', providerId: 'proxy',
+      tokens: { input: 60, cacheRead: 844, cacheWrite: 4, output: 12 }, messages: 2, cost: 1 }],
   }
   const fields = {}
-  let receiveForecast
-  class FixedDate extends Date {
-    constructor(value = payload.generatedAt) { super(value) }
-  }
-  class Chart {
-    constructor(canvas, { data }) { this.data = data }
-    destroy() {}
-    update() {}
-  }
-  const views = runInNewContext(source + `
-    window.Chart = Chart;
-    state.start = DATA.days[0]; state.end = DATA.days.at(-1);
-    const indices = activeIndices();
-    const series = () => tokenChart.data.datasets.map(row => row.data);
-    renderTokenChart(indices);
-    const before = series();
-    receive(payload);
-    const after = series();
-    const chartCaption = document.getElementById('tokenCaption').textContent;
-    state.client = 'codex'; state.grain = 'week';
-    renderTokenChart(indices);
-    const platformWeek = series();
-    state.modelQuery = 'gpt';
-    renderTokenChart(indices);
-    JSON.stringify({ before, after, chartCaption, platformWeek, filteredWeek: series() });`, {
-    window: { __TOKSCALE_DATA__: data, TokenDailyForecast: { start(callback) { receiveForecast = callback } }, addEventListener() {} },
+  const result = runInNewContext(source + `
+    state.start = DATA.days[0]; state.end = DATA.days[0]; state.followLatest = true;
+    renderAll = () => {};
+    applyLiveUsage([day]);
+    updateReportTimestamp();
+    const first = {day:state.end,total:sourceForClient('all').processedTokens[1]};
+    applyLiveUsage([day]);
+    const model = TokenModels.filterDashboard(DATA,{vendor:'OpenAI',model:'gpt-6.2-sol'});
+    JSON.stringify({ first, total:sourceForClient('codex').processedTokens[1],
+      types: ['inputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'outputTokens'].map(key => model.dailyTotals[key][1]),
+      label:document.getElementById('asOf').textContent });`, {
+    window: { __TOKSCALE_DATA__: data, addEventListener() {} },
     document: { getElementById: id => fields[id] ||= { classList: { toggle() {} } }, querySelector: () => null },
-    setInterval: () => 1, clearInterval() {}, Intl, Date: FixedDate, Chart, payload,
-    receive: snapshot => receiveForecast?.(snapshot),
+    setInterval: () => 1, clearInterval() {}, Intl, Date, day,
   })
-  const result = JSON.parse(views)
-  assert.deepEqual(result.before, [[50, 45], [500, 400], [5, 0], [10, 5]])
-  assert.deepEqual(result.after, [[50, 60], [500, 844], [5, 4], [10, 12]])
-  assert.match(result.chartCaption, /今天截至 20:30 · 920 Token/)
-  assert.deepEqual(result.platformWeek, [[80], [1070], [5], [16]])
-  assert.deepEqual(result.filteredWeek, [[70], [780], [3], [12]])
+  const view = JSON.parse(result)
+  assert.deepEqual(view.first, { day: '2026-12-10', total: 920 })
+  assert.equal(view.total, 920)
+  assert.deepEqual(view.types, [60, 844, 4, 12])
+  assert.match(view.label, /今日已用 920 Token.*00:03/)
 })
 
 test('daily forecast renders daily totals, hourly chart and collapsed uncertainty', async () => {
@@ -210,12 +195,12 @@ test('a new report day advances date bounds while preserving a selected historic
   const page = await readFile(new URL('../assets/report.html', import.meta.url), 'utf8')
   const source = page.match(/<script>\s*([\s\S]*?)<\/script>/)[1]
   const fields = Object.fromEntries(['startDate', 'endDate', 'asOf', 'notice'].map(id => [id, { max: '2026-10-15', classList: { toggle() {} } }]))
-  const result = await runInNewContext(source + `\nrenderAll = () => {}; state.start = '2026-10-01'; state.end = '2026-10-15';
+  const result = await runInNewContext(source + `\nrenderAll = updateReportTimestamp; renderFilters = () => {}; state.start = '2026-10-01'; state.end = '2026-10-15'; state.followLatest = true;
     (async () => { await refreshReportData(); return { start: state.start, end: state.end }; })();`, {
-    window: { __TOKSCALE_DATA__: { days: ['2026-10-01', '2026-10-15'] }, addEventListener() {} },
+    window: { __TOKSCALE_DATA__: { days: ['2026-10-01', '2026-10-15'], clients: [] }, addEventListener() {} },
     document: { getElementById: id => fields[id], querySelector: () => null },
     setInterval: () => 1, clearInterval() {}, Intl, Date,
-    fetch: async () => ({ ok: true, json: async () => ({ generatedAt: 2, data: { days: ['2026-10-01', '2026-10-15', '2026-10-16'], meta: { generatedAt: '2026-10-16T11:38:00Z' } }, hourly: {} }) }),
+    fetch: async () => ({ ok: true, json: async () => ({ generatedAt: Date.parse('2026-10-16T11:38:00Z'), data: { clients: [], days: ['2026-10-01', '2026-10-15', '2026-10-16'], meta: { generatedAt: '2026-10-16T11:38:00Z' } }, hourly: {} }) }),
   })
   assert.equal(result.start, '2026-10-01')
   assert.match(fields.asOf.textContent, /报表截至.*19:38（北京时间）/)

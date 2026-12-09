@@ -1,13 +1,14 @@
 /** Nonlinear direct hourly forecasts with causal temporal selection and observed-outcome comparisons. */
 import { forecastClock, TIME_ZONE } from './forecast-history.js'
 import { sum, mean, age, weekday, quantile, metric, clamp, contextFor, previousDate } from './forecast-context.js'
-import { fitHourlyForest, forestHours } from './forecast-forest.js'
+import { fitHourlyForest, forestHours, loadHourlyForest } from './forecast-forest.js'
 import { errorSummary, FORECAST_MODEL } from './forecast-accuracy.js'
 
 const CUTS = [8, 12, 16, 20]
 const EXPERTS = ['kernel', 'forest', 'seasonal']
 const LABELS = { kernel: '小时轨迹核回归', forest: '多时距随机森林', seasonal: '季节核先验' }
 const TOKEN_TYPES = ['inputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'outputTokens']
+const FIT_CACHE_VERSION = 1
 
 function observedByType(hours, actual) {
   const measured = hours.filter(hour => hour.tokens > 0)
@@ -33,8 +34,14 @@ function modelFor(state, client, date, live) {
   // Replay fits expand at Monday boundaries; every scored day remains entirely after its training data.
   const trainBefore = live ? date : previousDate(date, (weekday(date) + 6) % 7)
   const key = `${client}/${trainBefore}`
-  if (!state.forests.has(key)) state.forests.set(key, fitHourlyForest(state.days, client, trainBefore,
-    (target, cut) => pastContext(state, client, target, cut)))
+  if (!state.forests.has(key)) {
+    const stored = state.savedForests?.get(key)
+    const fit = stored === undefined
+      ? fitHourlyForest(state.days, client, trainBefore, (target, cut) => pastContext(state, client, target, cut))
+      : loadHourlyForest(stored)
+    if (stored === undefined) state.savedForests?.set(key, fit?.forest.toJSON() ?? null)
+    state.forests.set(key, fit)
+  }
   return state.forests.get(key)
 }
 
@@ -209,21 +216,30 @@ function aggregate(rows) {
     reliability: { hourlyDays: 0, dailyDays: Math.max(0, ...rows.map(row => row.reliability.dailyDays)), excludedDays: Math.max(0, ...rows.map(row => row.reliability.excludedDays)), hourlyAvailable: rows.every(row => row.total <= 1 || row.reliability.hourlyAvailable) } }
 }
 
-/** A memo belongs to one collector and compares full input content, never digests. */
+/** Reuse past-only fits and rolling evaluations within the same Shanghai day. */
 export function buildForecast(history, options = {}) {
   const now = options.now ?? history.updatedAt
   const { date, hour } = forecastClock(now)
-  const memo = options.memo || {}
-  const pastContent = JSON.stringify(history.days.filter(day => day.date < date))
-  if (memo.pastContent !== pastContent) { memo.pastContent = pastContent; memo.state = workspace(history.days) }
-  const state = memo.state
-  state.days = history.days
+  const memo = options.memo
+  const state = workspace(history.days)
+  const pastContent = memo && JSON.stringify(history.days.filter(day => day.date < date))
+  const saved = memo?.saved
+  const reusable = saved?.version === FIT_CACHE_VERSION && saved.model === FORECAST_MODEL &&
+    saved.date === date && saved.pastContent === pastContent
+  if (memo) {
+    state.savedForests = new Map(reusable ? saved.forests : undefined)
+    state.rolling = new Map(reusable ? saved.rolling : undefined)
+  }
   const forecasts = {}
   for (const client of history.clients) {
     const row = forecastAt(history.days, client, date, hour, { live: true, workspace: state })
     row.backtest = evaluateForecasts(history, client, { workspace: state })
     row.comparisons = comparisons(history, [client], date)
     forecasts[client] = row
+    // Only the small rolling records are needed to combine platforms below.
+    state.contexts.clear()
+    state.forests.clear()
+    state.candidates.clear()
   }
   const all = aggregate(Object.values(forecasts))
   const common = history.days.filter(day => day.date < date && age(date, day.date) <= 56 && !day.estimated && history.clients.every(client => day.complete[client])).slice(-28)
@@ -241,6 +257,10 @@ export function buildForecast(history, options = {}) {
   all.activity.activeHours = all.hours.filter(row => row.actual > 0).length
   all.sameTime.ratio = all.sameTime.expected > 0 ? all.actual / all.sameTime.expected : null
   forecasts.all = all
+  if (memo && (!reusable || state.savedForests.size !== saved.forests.length || state.rolling.size !== saved.rolling.length)) {
+    memo.updated = { version: FIT_CACHE_VERSION, model: FORECAST_MODEL, date, pastContent,
+      forests: [...state.savedForests], rolling: [...state.rolling] }
+  }
   return { version: 2, model: FORECAST_MODEL, date, cutoffHour: hour, timeZone: TIME_ZONE, generatedAt: now,
     nextRefreshAt: now + 180000, clients: history.clients, forecasts }
 }

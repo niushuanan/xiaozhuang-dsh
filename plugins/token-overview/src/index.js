@@ -10,10 +10,11 @@
  */
 
 import { spawn } from 'node:child_process'
-import { readFile, rename, stat, writeFile, mkdir, rm } from 'node:fs/promises'
+import { open, readFile, rename, stat, writeFile, mkdir, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { pipeline } from 'node:stream/promises'
 import { prepareHourlyPricing } from './hourly-pricing.js'
 import { mergeForecastHistory, forecastClock, reportTimestamp } from './forecast-history.js'
 import { applyLiveObservation } from './forecast-live.js'
@@ -29,6 +30,7 @@ export const REFRESH_INTERVAL_MS = 60 * 60_000
 export const FORECAST_INTERVAL_MS = 30_000
 const IDLE_FORECAST_INTERVAL_MS = 3 * 60_000
 const OTHER_SOURCES_INTERVAL_MS = 2 * 60_000
+const FORECAST_FIT_INTERVAL_MS = 4 * 60_000
 const LIVE_VIEW_WINDOW_MS = 60_000
 const LIVE_RETRY_MS = 15_000
 const LIVE_SCAN_TIMEOUT_MS = 90_000
@@ -54,6 +56,7 @@ const REQUIRED_ARTIFACTS = Object.freeze([
   'graph.week.json',
   'graph.month.json',
   'graph.all.json',
+  'dashboard.data.json',
   'report.html',
   'data.js',
   'chart.umd.min.js',
@@ -133,19 +136,18 @@ function rankedValues(map, limit) {
     }))
 }
 
+const shanghaiClock = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
+})
+
 function localDateKey(value) {
   const date = value instanceof Date ? value : new Date(value)
-  if (!Number.isFinite(date.getTime())) return ''
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
+  return Number.isFinite(date.getTime()) ? shanghaiClock.format(date).slice(0, 10) : ''
 }
 
 function localHourKey(value) {
   const date = value instanceof Date ? value : new Date(value)
-  if (!Number.isFinite(date.getTime())) return ''
-  return `${localDateKey(date)} ${String(date.getHours()).padStart(2, '0')}:00`
+  return Number.isFinite(date.getTime()) ? shanghaiClock.format(date) + ':00' : ''
 }
 
 function trendMetrics(tokens = {}, calls = 0, cost = 0) {
@@ -324,16 +326,16 @@ function dshBoundary(session) {
   return 0
 }
 
-function pricingCost(tokens, model, pricingRows) {
-  const row = pricingRows.find((candidate) => candidate?.model === model && candidate?.status === 'matched')
-  if (row === undefined) return 0
+function pricingCost(tokens, model, pricingRows, fallback = 0) {
+  const row = pricingRows.find(candidate => candidate?.model === model && candidate?.status === 'matched')
+  if (row === undefined) return fallback
   const fields = [
     ['input', tokens.input],
     ['cacheRead', tokens.cacheRead],
     ['cacheWrite', tokens.cacheWrite],
     ['output', tokens.output],
   ]
-  if (fields.some(([key, count]) => finite(count) > 0 && row[key] == null)) return 0
+  if (fields.some(([key, count]) => finite(count) > 0 && row[key] == null)) return fallback
   return fields.reduce((sum, [key, count]) => sum + finite(count) * finite(row[key]), 0) / 1_000_000
 }
 
@@ -352,7 +354,8 @@ function* dshUsageRows(sessions, runtime) {
         cacheRead: finite(usage.cacheRead),
         cacheWrite: finite(usage.cacheWrite),
       }
-      yield { hour: localHourKey(usage.time), model, tokens, reasoning, cost: pricingCost(tokens, model, pricingRows) }
+      yield { hour: localHourKey(usage.time), model, provider: usage.provider ?? 'unknown',
+        tokens: { ...tokens, reasoning }, reasoning, cost: pricingCost(tokens, model, pricingRows) }
     }
   }
 }
@@ -366,11 +369,11 @@ export function reportRange(runtime) {
 
 function isoDays(range) {
   const days = []
-  const cursor = new Date(`${range.start}T00:00:00`)
-  const last = new Date(`${range.end}T00:00:00`)
+  const cursor = new Date(range.start)
+  const last = new Date(range.end)
   while (cursor <= last) {
-    days.push(localDateKey(cursor))
-    cursor.setDate(cursor.getDate() + 1)
+    days.push(cursor.toISOString().slice(0, 10))
+    cursor.setUTCDate(cursor.getUTCDate() + 1)
   }
   return days
 }
@@ -545,31 +548,70 @@ function foldTodayEntries(datasets, date) {
   }
 }
 
-// Tokscale 4.24's hourly JSON omits reasoning. Its native TUI cache retains
-// all five token fields per hour and uses the same filtered, deduplicated requests.
-async function collectCodexHours(command, runCommand, pricingDirectory, range, runtime, home) {
+// The native snapshot exposes hourly usage and the measured model breakdown
+// for the same deduplicated requests.
+async function collectNativeUsage(command, runCommand, pricingDirectory, range, runtime, client, home, includeModels) {
   const cacheFile = join(pricingDirectory, 'cache', 'tui-data-cache.json')
   await rm(cacheFile, { force: true })
   // The native cache writer does not accept --home. CODEX_HOME selects
   // Codex's log directory for this subprocess and its isolated report cache.
   await runCommand(command[0], [...command.slice(1), 'models', '--light', '--write-cache',
-    '--since', range.start, '--until', range.end, '--client', 'codex', '--no-spinner', '--offline'],
+    '--since', range.start, '--until', range.end, '--client', client, '--no-spinner', '--offline'],
   { env: { TOKSCALE_CONFIG_DIR: pricingDirectory, RAYON_NUM_THREADS: '2', ...(home ? { CODEX_HOME: home } : {}) } })
   const cache = await readJson(cacheFile)
   if (cache?.reportScope?.since !== range.start || cache.reportScope.until !== range.end ||
-      cache.enabledClients?.length !== 1 || cache.enabledClients[0] !== 'codex' ||
-      !Array.isArray(cache.data?.hourly)) throw new Error('Missing Codex hourly usage in Tokscale cache')
+      cache.enabledClients?.length !== 1 || cache.enabledClients[0] !== client ||
+      !Array.isArray(cache.data?.hourly)) throw new Error('Missing hourly usage in Tokscale cache: ' + client)
+  const pricing = runtime.pricingRows ?? []
+  const normalize = tokens => client === 'codex' ? { ...tokens, output: tokens.output + tokens.reasoning } : tokens
   const entries = cache.data.hourly.map(({ datetime, tokens, models, cost, messageCount }) => ({
-    hour: datetime.slice(0, 16), clients: ['codex'], models: models.map(([model]) => model),
-    ...tokens, output: tokens.output + tokens.reasoning, cost, messageCount,
+    hour: datetime.slice(0, 16), clients: [client], models: models.map(([model]) => model),
+    ...normalize(tokens),
+    cost: includeModels && models.length
+      ? models.reduce((sum, [model, row]) => sum + pricingCost(normalize(row.tokens), model, pricing, row.cost), 0)
+      : cost,
+    messageCount,
   }))
-  for (const row of runtime.codexCompactionHours ?? []) {
+  const rows = []
+  if (includeModels) {
+    for (const day of cache.data.daily) {
+      if (day.date !== range.start) continue
+      const source = day.sourceBreakdown.find(([id]) => id === client)?.[1]
+      for (const [modelId, row] of source?.models ?? []) {
+        const tokens = normalize(row.tokens)
+        rows.push({ client, modelId, providerId: row.provider, tokens, messages: row.messages,
+          cost: pricingCost(tokens, modelId, pricing, row.cost) })
+      }
+    }
+  }
+  for (const row of client === 'codex' ? runtime.codexCompactionHours ?? [] : []) {
     const date = row.hour.slice(0, 10)
     if (date < range.start || date > range.end) continue
-    entries.push({ ...row, clients: ['codex'], models: [row.model],
-      cost: pricingCost(row, row.model, runtime.pricingRows ?? []) })
+    const cost = pricingCost(row, row.model, pricing)
+    entries.push({ ...row, clients: [client], models: [row.model], cost })
+    if (includeModels) {
+      const { input, output, cacheRead, cacheWrite, reasoning } = row
+      rows.push({ client, modelId: row.model, providerId: row.provider,
+        tokens: { input, output, cacheRead, cacheWrite, reasoning }, messages: row.messageCount, cost })
+    }
   }
-  return { client: 'codex', entries }
+  return { client, entries, rows }
+}
+
+function liveContribution(datasets, sessions, runtime, date) {
+  const clients = datasets.flatMap(dataset => dataset.rows)
+  const models = new Map()
+  for (const row of dshUsageRows(sessions, runtime)) {
+    if (row.hour.slice(0, 10) !== date) continue
+    const key = JSON.stringify([row.provider, row.model])
+    const usage = models.get(key) ?? { client: DSH_CLIENT, providerId: row.provider, modelId: row.model,
+      messages: 0, cost: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 } }
+    for (const field of Object.keys(usage.tokens)) usage.tokens[field] += row.tokens[field]
+    usage.cost += row.cost
+    usage.messages++
+    models.set(key, usage)
+  }
+  return { date, clients: [...clients, ...models.values()] }
 }
 
 export async function collectHourlySnapshot(directory, reportScript, runCommand, requestedRange, options = {}) {
@@ -609,10 +651,11 @@ export async function collectHourlySnapshot(directory, reportScript, runCommand,
       continue
     }
     if (client === 'codex' && cache) cache.codex = undefined
-    if (client === 'codex' && runtime.codexSideUsage) {
-      const usage = await collectCodexHours(command, runCommand, pricingDirectory, range, runtime, codexHome)
+    if (options.intraday || (client === 'codex' && runtime.codexSideUsage)) {
+      const usage = await collectNativeUsage(command, runCommand, pricingDirectory, range, runtime, client,
+        client === 'codex' ? codexHome : undefined, options.intraday)
       datasets.push(usage)
-      if (cache) cache.codex = usage
+      if (client === 'codex' && cache) cache.codex = usage
       continue
     }
     const run = await runCommand(command[0], [
@@ -624,20 +667,22 @@ export async function collectHourlySnapshot(directory, reportScript, runCommand,
     })
     datasets.push({ client, ...JSON.parse(run.stdout) })
   }
-  let sessions = reuseOther ? other.sessions : []
-  if (!reuseOther && runtime?.dsh?.enabled && typeof runtime?.dsh?.sessionsRoot === 'string') {
+  let sessions = []
+  if (runtime?.dsh?.enabled && typeof runtime?.dsh?.sessionsRoot === 'string') {
     const helper = join(dirname(reportScript), 'dsh_session_scan.mjs')
-    const since = options.intraday ? ['--modified-since-ms', String(Date.parse(range.start + 'T00:00:00+08:00'))] : []
+    const since = options.intraday ? ['--modified-since-ms', String(Date.parse(range.start + 'T00:00:00+08:00')),
+      '--usage-cache', join(pricingRoot, 'dsh-sessions.json')] : []
     const scan = await runCommand(process.execPath, [helper, '--root', runtime.dsh.sessionsRoot, ...since], { captureLimit: Number.POSITIVE_INFINITY })
     sessions = ndjsonSessions(scan.stdout)
   }
-  if (cache && !reuseOther) cache.other = { sampledAt, datasets: datasets.filter(dataset => dataset.client !== 'codex'), sessions }
+  if (cache && !reuseOther) cache.other = { sampledAt, datasets: datasets.filter(dataset => dataset.client !== 'codex') }
   const cutoff = Date.now()
   const snapshotRuntime = { ...runtime, generatedAt: new Date(cutoff).toISOString() }
   const hourly = mergeHourlyToday(foldTodayEntries(datasets, localDateKey(cutoff)), sessions, snapshotRuntime)
   hourly.meta.pricingBasis = 'report-pricing-rows-v1'
   const grid = mergeHourlyRange(datasets, sessions, snapshotRuntime, range)
-  return { hourly, grid, cutoff }
+  const contribution = options.intraday ? liveContribution(datasets, sessions, snapshotRuntime, range.start) : undefined
+  return { hourly, grid, cutoff, contribution }
 }
 
 /** Write a complete hourly report generation and return its forecast inputs. */
@@ -771,8 +816,9 @@ export function createCollector(config = {}) {
   const python = typeof config.python === 'string' ? config.python : '/usr/bin/python3'
   const refreshIntervalMs = Number.isFinite(config.refreshIntervalMs) ? config.refreshIntervalMs : REFRESH_INTERVAL_MS
   const forecastIntervalMs = Number.isFinite(config.forecastIntervalMs) ? config.forecastIntervalMs : FORECAST_INTERVAL_MS
-  const forecastService = createForecastService({ timeoutMs: 60_000 })
-  let active, forecast, fitted, history, liveHistory, reportSnapshot, accuracy
+  const fitIntervalMs = config.forecastFitIntervalMs ?? FORECAST_FIT_INTERVAL_MS
+  const forecastService = createForecastService({ timeoutMs: 150_000 })
+  let active, forecast, fitted, liveHistory, liveRange, fitInFlight
   let phase = 'starting', startedAt, nextRefreshAt, nextForecastAt, lastError, forecastError, timer, liveTimer, inFlight, liveInFlight
   let disposed = false, forecastRefreshing = false, deferredUntil, pressureDeferredAt
   const resourcePressureFile = config.resourcePressureFile
@@ -791,11 +837,15 @@ export function createCollector(config = {}) {
   const children = new Set()
   let liveRuntime
   const liveCache = {}
-  let lastViewedAt = 0
+  const liveDays = new Map()
+  let lastViewedAt = 0, fitStartedAt = 0
   const snapshot = () => ({
     phase, refreshing: phase === 'refreshing', updatedAt: active?.overview.generatedAt,
     nextRefreshAt, nextForecastAt, startedAt, lastError, forecastError, forecastRefreshing, deferredUntil,
-    reportUrl: active === undefined ? undefined : `${ROUTE_PATH}/report/`, overview: active?.overview, forecast,
+    reportUrl: active === undefined ? undefined : `${ROUTE_PATH}/report/`,
+    overview: active && liveRange ? { ...active.overview, ranges: { ...active.overview.ranges, today: liveRange } } : active?.overview,
+    forecast,
+    usage: [...liveDays.values()],
     forecastStale: Boolean(forecast && (Date.now() - forecast.generatedAt > 5 * 60_000 ||
       forecast.date !== forecastClock(Date.now()).date)),
   })
@@ -804,65 +854,50 @@ export function createCollector(config = {}) {
     await writeFile(temporary, JSON.stringify(value), 'utf8')
     await rename(temporary, join(root, file))
   }
-  const loadHistory = async () => {
-    if (history !== undefined) return history
-    try {
-      const stored = await readJson(join(root, 'hourly-history.json'))
-      if (stored.version !== 1 || !Array.isArray(stored.days) || !Array.isArray(stored.clients)) throw new Error('小时历史格式无效；已保留原文件与上次预测')
-      history = stored
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error
-      history = null
-    }
-    return history
-  }
-  const publishForecast = async (directory, hourlySnapshot) => {
-    const [data, runtime] = await Promise.all([readJson(join(directory, 'dashboard.data.json')), readJson(join(directory, 'runtime.json'))])
-    data.estimatedDates = (runtime.history?.builtinRecoveries || []).flatMap(row => row.estimatedDates || [])
-    const merged = mergeForecastHistory(await loadHistory(), hourlySnapshot.grid, data, hourlySnapshot.cutoff)
-    await atomicJson('hourly-history.json', merged)
-    history = merged
-    if (accuracy === undefined) {
-      try { accuracy = await readJson(join(root, 'forecast-accuracy.json')) }
-      catch (error) { if (error.code !== 'ENOENT') throw error; accuracy = null }
-    }
-    const calculated = await forecastService.calculate(merged, accuracy, hourlySnapshot.cutoff)
-      .finally(() => forecastService.release())
-    const next = calculated.forecast
-    next.trend = threeHourForecastTrend(merged, next)
-    next.nextRefreshAt = Date.now() + forecastIntervalMs
-    for (const [client, row] of Object.entries(next.forecasts)) {
-      const previous = forecast?.date === next.date ? forecast.forecasts[client] : undefined
-      row.revision = previous ? { previousTotal: previous.total, change: row.total - previous.total,
-        observedDelta: row.actual - previous.actual, since: forecast.generatedAt } : null
-    }
-    // A failed derivative keeps the committed observations and preceding forecast.
-    await atomicJson('forecast-accuracy.json', calculated.accuracy)
-    await atomicJson('forecast.json', next)
-    if (disposed) return
-    accuracy = calculated.accuracy
-    fitted = next
-    if (liveHistory?.updatedAt > next.generatedAt) {
-      forecast = applyLiveObservation(fitted, liveHistory, liveHistory.updatedAt)
-      forecast.trend = threeHourForecastTrend(liveHistory, forecast)
-    } else {
-      forecast = next
-    }
+  const publishForecast = (hourlySnapshot, directory) => {
+    if (disposed || fitInFlight) return fitInFlight
+    const grid = hourlySnapshot?.grid
+    const cutoff = hourlySnapshot?.cutoff
+    const observations = liveHistory
+    const now = Math.max(observations?.updatedAt ?? 0, cutoff ?? 0)
+    fitStartedAt = Date.now()
+    fitInFlight = (async () => {
+      try {
+        const { forecast: next, accuracy } = await forecastService.calculate({ root, directory, grid, cutoff, observations, now })
+          .finally(() => forecastService.release())
+        if (disposed) return
+        await atomicJson('forecast-accuracy.json', accuracy)
+        fitted = next
+        const current = liveHistory?.days[0].date === next.date ? liveHistory : undefined
+        forecast = current ? applyLiveObservation(next, current, current.updatedAt) : next
+        forecast.trend = current ? threeHourForecastTrend(current, forecast) : threeHourTrend(hourlySnapshot?.hourly)
+        await atomicJson('forecast.json', next)
+      } catch (error) {
+        if (!disposed) forecastError = error instanceof Error ? error.message : String(error)
+      }
+    })().finally(() => { fitInFlight = undefined })
+    return fitInFlight
   }
   const runCommand = (program, args, options = {}) => new Promise((resolve, reject) => {
     if (disposed || options.signal?.aborted) return reject(new Error('Token collector stopped'))
     const captureLimit = options.captureLimit ?? OUTPUT_LIMIT
     let stdout = '', stderr = '', settled = false
     const background = process.platform === 'darwin' && !options.live
-    const child = spawn(background ? '/usr/sbin/taskpolicy' : program, background ? ['-b', program, ...args] : args, { env: { ...collectorEnvironment(), TZ: 'Asia/Shanghai', ...options.env }, stdio: ['ignore', 'pipe', 'pipe'] })
-    children.add(child)
-    const cancel = () => child.kill('SIGTERM')
+    const processGroup = process.platform !== 'win32'
+    const child = spawn(background ? '/usr/sbin/taskpolicy' : program, background ? ['-b', program, ...args] : args,
+      { env: { ...collectorEnvironment(), TZ: 'Asia/Shanghai', ...options.env }, stdio: ['ignore', 'pipe', 'pipe'], detached: processGroup })
+    const cancel = () => {
+      if (!child.pid) return
+      try { processGroup ? process.kill(-child.pid, 'SIGTERM') : child.kill('SIGTERM') }
+      catch (error) { if (error.code !== 'ESRCH') throw error }
+    }
+    children.add(cancel)
     options.signal?.addEventListener('abort', cancel, { once: true })
     const finish = callback => {
       if (settled) return
       options.signal?.removeEventListener('abort', cancel)
       settled = true
-      children.delete(child)
+      children.delete(cancel)
       callback()
     }
     child.stdout.on('data', chunk => { stdout = appendOutput(stdout, chunk, captureLimit) })
@@ -902,11 +937,9 @@ export function createCollector(config = {}) {
       const hourlySnapshot = await writeHourlyArtifact(directory, script, runCommand)
       if (!await completeSlot(directory)) throw new Error('collector completed without the required report artifacts')
       const overview = await overviewFromSlot(directory)
-      const data = await readJson(join(directory, 'dashboard.data.json'))
       if (disposed) return
       await writeMarker(root, slot, overview.generatedAt)
       active = { slot, directory, overview }
-      reportSnapshot = { generatedAt: overview.generatedAt, data }
       phase = 'ready'
       nextRefreshAt = Math.max(Date.now() + 1000, runStartedAt + refreshIntervalMs)
       liveRuntime = undefined
@@ -914,9 +947,9 @@ export function createCollector(config = {}) {
         nextForecastAt = Date.now()
         armLive()
       }
-      // Publish the historical report before fitting the forecast.
-      try { await publishForecast(directory, hourlySnapshot) }
-      catch (error) { forecastError = error instanceof Error ? error.message : String(error) }
+      // Publish the report first, then reconcile closed days for subsequent fits.
+      if (fitInFlight) await fitInFlight
+      await publishForecast(hourlySnapshot, directory)
     } catch (error) {
       if (disposed) return
       phase = active === undefined ? 'error' : 'stale'
@@ -948,17 +981,45 @@ export function createCollector(config = {}) {
           nextForecastAt = Date.now()
           return
         }
-        const previous = liveHistory ?? (history && {
-          ...history, days: history.days.filter(day => day.date === date),
-        })
-        liveHistory = mergeForecastHistory(previous, hourlySnapshot.grid, { days: [] }, hourlySnapshot.cutoff)
+        const contribution = hourlySnapshot.contribution
+        const current = mergeForecastHistory(null, hourlySnapshot.grid, { days: [] }, hourlySnapshot.cutoff)
+        const metrics = tokenMetrics(hourlySnapshot.hourly.entries.reduce((total, entry) => {
+          for (const field of ['input', 'output', 'cacheRead', 'cacheWrite', 'reasoning']) total[field] += entry[field]
+          return total
+        }, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 }))
+        const summary = { input: metrics.inputTokens, output: metrics.outputTokens, cacheRead: metrics.cacheReadTokens,
+          cacheWrite: metrics.cacheWriteTokens, reasoning: metrics.reasoningTokens, processedTokens: metrics.processedTokens,
+          nonCacheTokens: metrics.nonCacheTokens, activeDays: Number(metrics.processedTokens > 0), totalDays: 1,
+          modelCalls: hourlySnapshot.hourly.entries.reduce((sum, entry) => sum + entry.messageCount, 0),
+          cost: hourlySnapshot.hourly.entries.reduce((sum, entry) => sum + entry.cost, 0) }
+        const reduced = summarizeGraph({ summary, meta: { dateRange: { start: date, end: date } }, contributions: [contribution] })
+        const measured = reduced.clients.reduce((sum, row) => sum + row.processedTokens, 0)
+        const measuredCalls = reduced.clients.reduce((sum, row) => sum + row.calls, 0)
+        if (measured !== metrics.processedTokens || measuredCalls !== summary.modelCalls) {
+          throw new Error('今日模型用量与小时用量不一致')
+        }
+        liveHistory = current
+        const previous = liveDays.get(date)
+        liveDays.set(date, { ...contribution, observedAt: hourlySnapshot.cutoff,
+          revision: previous && JSON.stringify(previous.clients) === JSON.stringify(contribution.clients)
+            ? previous.revision : hourlySnapshot.cutoff })
+        for (const [day, sample] of liveDays) {
+          if (day !== date && sample.observedAt < active.overview.generatedAt) liveDays.delete(day)
+        }
         const next = applyLiveObservation(fitted, liveHistory, hourlySnapshot.cutoff)
         next.trend = threeHourForecastTrend(liveHistory, next)
+        liveRange = { ...reduced, generatedAt: hourlySnapshot.cutoff, trend: next.trend,
+          trendMeta: { label: '24 小时 · 每 3 小时', ariaLabel: '今日二十四小时每三小时处理量柱状图' } }
         const interval = Date.now() - lastViewedAt < LIVE_VIEW_WINDOW_MS ? forecastIntervalMs : IDLE_FORECAST_INTERVAL_MS
         next.nextRefreshAt = Math.max(started + interval, Date.now())
         forecast = next
         forecastError = undefined
         nextForecastAt = next.nextRefreshAt
+        const viewed = Date.now() - lastViewedAt < LIVE_VIEW_WINDOW_MS
+        if (fitted?.date !== date || viewed) {
+          const interval = fitted?.date !== date ? LIVE_RETRY_MS : fitIntervalMs
+          if (Date.now() - fitStartedAt >= interval) void publishForecast()
+        }
       } catch (error) {
         forecastError = error instanceof Error ? error.message : String(error)
         nextForecastAt = Date.now() + Math.min(LIVE_RETRY_MS, forecastIntervalMs)
@@ -979,13 +1040,7 @@ export function createCollector(config = {}) {
       armLive()
     }
   }
-  const reportData = async () => {
-    if (reportSnapshot) return reportSnapshot
-    if (!active) return undefined
-    const data = await readJson(join(active.directory, 'dashboard.data.json'))
-    reportSnapshot = { generatedAt: active.overview.generatedAt, data }
-    return reportSnapshot
-  }
+  const reportData = () => active && { generatedAt: active.overview.generatedAt, file: join(active.directory, 'dashboard.data.json') }
   const start = async () => {
     await mkdir(root, { recursive: true })
     active = await readMarker(root) ?? await detectLatestSlot(root)
@@ -1005,9 +1060,9 @@ export function createCollector(config = {}) {
     disposed = true
     if (timer !== undefined) clearTimeout(timer)
     if (liveTimer !== undefined) clearTimeout(liveTimer)
-    for (const child of children) child.kill('SIGTERM')
+    for (const cancel of children) cancel()
     await forecastService.dispose()
-    await Promise.all([inFlight, liveInFlight])
+    await Promise.all([inFlight, liveInFlight, fitInFlight])
   }
   return { start, refresh, refreshForecast, requestLive, dispose, snapshot, reportData, reportDirectory: () => active?.directory }
 }
@@ -1054,11 +1109,11 @@ function createHandler(collector) {
       return json(res, 200, { ...status.forecast, nextRefreshAt: status.nextForecastAt,
         refreshing: status.forecastRefreshing,
         refreshError: status.forecastError,
-        stale: status.forecastStale })
+        stale: status.forecastStale, usage: status.usage })
     }
     if (url.pathname === `${ROUTE_PATH}/api/report-data`) {
       if (req.method !== 'GET') return json(res, 405, { error: 'method not allowed' })
-      const report = await collector.reportData()
+      const report = collector.reportData()
       if (!report) return json(res, 503, { error: '报告正在生成' })
       const modified = new Date(report.generatedAt).toUTCString()
       res.setHeader('Last-Modified', modified)
@@ -1068,7 +1123,19 @@ function createHandler(collector) {
         res.setHeader('Cache-Control', 'private, no-cache')
         return res.end()
       }
-      return json(res, 200, report)
+      let file
+      try { file = await open(report.file) }
+      catch (error) { return json(res, 503, { error: error.message }) }
+      res.statusCode = 200
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.setHeader('Cache-Control', 'private, no-cache')
+      try {
+        res.write('{"generatedAt":' + report.generatedAt + ',"data":')
+        await pipeline(file.createReadStream(), res, { end: false })
+        return res.end('}')
+      } catch (error) {
+        return res.destroy(error)
+      }
     }
     if (url.pathname === `${ROUTE_PATH}/report`) {
       res.statusCode = 302
