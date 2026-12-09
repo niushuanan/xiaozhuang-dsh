@@ -32,7 +32,9 @@ export const DEFAULT_ARTIFACT_ROOT = join(process.env.DSH_HOME || join(homedir()
 const SLOT_NAMES = Object.freeze(['a', 'b'])
 
 /** Tokscale client ids carried by the report; DSH is merged from its own sessions. */
-export const HOURLY_CLIENTS = Object.freeze(['codex', 'claude', 'opencode', 'workbuddy', 'zcode'])
+export const HOURLY_CLIENTS = Object.freeze([
+  'codex', 'claude', 'opencode', 'workbuddy', 'zcode', 'antigravity-cli', 'antigravity-extension',
+])
 export const HOURLY_RANGE_FILE = 'hourly.range.js'
 const HOURS_PER_DAY = 24
 const DSH_CLIENT = 'dsh'
@@ -56,6 +58,8 @@ const ICON_URL = `${ROUTE_PATH}/assets/token-overview-icon.png`
 const ICON_FILE = new URL('../assets/token-overview-icon.png', import.meta.url)
 
 const CLIENT_LABELS = Object.freeze({
+  'antigravity-cli': 'Antigravity CLI',
+  'antigravity-extension': 'Antigravity Extension',
   claude: 'Claude Code',
   codex: 'Codex',
   dsh: 'DeepSeek Harness',
@@ -727,6 +731,8 @@ export function createCollector(config = {}) {
     phase, refreshing: phase === 'refreshing', updatedAt: active?.overview.generatedAt,
     nextRefreshAt, nextForecastAt, startedAt, lastError, forecastError, forecastRefreshing,
     reportUrl: active === undefined ? undefined : `${ROUTE_PATH}/report/`, overview: active?.overview, forecast,
+    forecastStale: Boolean(forecast && (Date.now() - forecast.generatedAt > forecastIntervalMs * 2 ||
+      forecast.date !== forecastClock(Date.now()).date)),
   })
   const atomicJson = async (file, value) => {
     const temporary = join(root, `${file}.${process.pid}.tmp`)
@@ -920,7 +926,7 @@ function createHandler(collector) {
       return json(res, 200, { ...status.forecast, nextRefreshAt: status.nextForecastAt,
         refreshing: status.forecastRefreshing || status.refreshing,
         refreshError: status.forecastError || status.lastError,
-        stale: Date.now() - status.forecast.generatedAt > FORECAST_INTERVAL_MS * 2 || status.forecast.date !== forecastClock(Date.now()).date })
+        stale: status.forecastStale })
     }
     if (url.pathname === `${ROUTE_PATH}/api/report-data`) {
       if (req.method !== 'GET') return json(res, 405, { error: 'method not allowed' })

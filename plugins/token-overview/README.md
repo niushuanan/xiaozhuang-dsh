@@ -32,6 +32,8 @@ The cumulative growth chart extends one calendar month beyond the selected end d
 
 ## Daily forecasting
 
+The hourly forecast includes Antigravity CLI and Antigravity Extension. The report and forecast show their own data cutoffs in Shanghai time.
+
 Today's forecast updates every three minutes; the complete historical report updates every ten minutes. The browser polls cached snapshots every thirty seconds and preserves historical filters. Forecast dates and hourly boundaries use `Asia/Shanghai`. Historical date filters do not change the live day; the forecast reuses the report’s platform selector.
 
 Settings shows today's observed and projected daily totals inside its existing usage trend. The eight three-hour bars stack solid observed usage with pale, dashed-border remaining predictions; pointer, touch and keyboard selection expose each period's observed tokens, predicted remainder and measured non-cache/call/cost detail. These rows use the same observation snapshot as the forecast. Missing measured detail remains unavailable, and the panel reports the cutoff, provisional estimates or delayed updates. Other date ranges continue to show measured usage only. This view reads the existing cached forecast and does not start another collector or model fit.

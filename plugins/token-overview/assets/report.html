@@ -1537,7 +1537,10 @@ var TokenRanking = (() => {
       '其他厂商': '#b9bbbf'
     };
     const CLIENT_ORDER = ['codex', 'claude', 'opencode', 'workbuddy', 'zcode'];
-    const CLIENT_NAMES = { dsh: 'DSH', codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', zcode: 'Zcode', workbuddy: 'WorkBuddy' };
+    const CLIENT_NAMES = {
+      dsh: 'DSH', codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', zcode: 'Zcode', workbuddy: 'WorkBuddy',
+      'antigravity-cli': 'Antigravity CLI', 'antigravity-extension': 'Antigravity Extension',
+    };
     const state = { start: '', end: '', client: 'all', grain: 'day', momentumView: 'trend', momentumWindow: 7, showAllModels: false, modelView: 'summary', modelMetric: 'tokens', tokenStack: 'type', costStack: 'client', cumulativeMetric: 'processedTokens', composition: 'client', calendarMetric: 'processedTokens', focusedMilestone: null, modelQuery: '', vendor: 'all', model: 'all' };
     const TOP_MODEL_STACK = 12;
     let usageRanking;
@@ -3002,6 +3005,17 @@ var TokenRanking = (() => {
       renderAll();
     }
 
+    function updateReportTimestamp(fallback) {
+      const asOf = document.getElementById('asOf');
+      if (!asOf) return;
+      const date = new Date(DATA.meta?.generatedAt ?? fallback ?? NaN);
+      const cutoff = Number.isNaN(date.getTime()) ? DATA.days.at(-1) : new Intl.DateTimeFormat('zh-CN', {
+        timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+      }).format(date);
+      asOf.textContent = `报表截至 ${cutoff}（北京时间）`;
+    }
+
     function initialize() {
       document.querySelector('[data-report-back]')?.addEventListener('click', returnToTokenOverview);
       if (!DATA || !Array.isArray(DATA.days) || !DATA.days.length) {
@@ -3022,9 +3036,7 @@ var TokenRanking = (() => {
       for (const input of [startInput, endInput]) { input.min = min; input.max = max; }
       startInput.value = state.start;
       endInput.value = state.end;
-      const generated = DATA?.meta?.report?.generatedAt || max;
-      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'local';
-      document.getElementById('asOf').textContent = `数据截止 ${String(generated).slice(0, 10)} · ${timezone}`;
+      updateReportTimestamp();
       renderFilters();
       renderMethodology();
       usageRanking = TokenRanking.mountRanking(document.getElementById('ranking-section'), {
@@ -3125,8 +3137,7 @@ var TokenRanking = (() => {
           input.max = DATA.days[DATA.days.length - 1];
         }
         document.getElementById('endDate').value = state.end;
-        const asOf = document.getElementById('asOf');
-        if (asOf) asOf.textContent = `数据截止 ${DATA.days[DATA.days.length - 1]} · Asia/Shanghai`;
+        updateReportTimestamp(payload.generatedAt);
         renderAll();
       } catch (error) { /* Keep the last complete report while the local service reconnects. */ }
       finally { reportPollBusy = false; }

@@ -1,6 +1,9 @@
 /** Today's forecast shares the report's platform filter and cached Host snapshot. */
 (() => {
-  const LABELS = { all: '全部平台', codex: 'Codex', claude: 'Claude Code', dsh: 'DSH', opencode: 'OpenCode', workbuddy: 'WorkBuddy', zcode: 'Zcode' }
+  const LABELS = {
+    all: '全部平台', codex: 'Codex', claude: 'Claude Code', dsh: 'DSH', opencode: 'OpenCode', workbuddy: 'WorkBuddy', zcode: 'Zcode',
+    'antigravity-cli': 'Antigravity CLI', 'antigravity-extension': 'Antigravity Extension',
+  }
   const compact = value => value === null || value === undefined ? '—' : Math.abs(value) >= 1e8 ? (value / 1e8).toFixed(2) + '亿' : Math.abs(value) >= 1e4 ? (value / 1e4).toFixed(1) + '万' : Math.round(value).toLocaleString('zh-CN')
   const pct = value => value === null || value === undefined ? '—' : (value * 100).toFixed(1) + '%'
   const time = value => value ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value)) : '—'
@@ -14,7 +17,7 @@
     chart?.destroy()
     chart = undefined
     const row = payload.forecasts[selected]
-    const heading = `<div class="section-head"><h2>今日预测</h2><div class="section-meta"><div class="segment-group" aria-label="预测图表视图"><button class="segment" type="button" data-forecast-view="cumulative" aria-pressed="${mode === 'cumulative'}">累计走势</button><button class="segment" type="button" data-forecast-view="hourly" aria-pressed="${mode === 'hourly'}">每小时</button></div><span>${escape(payload.date)} · ${escape(LABELS[selected] || selected)} · 每 3 分钟更新</span></div></div>`
+    const heading = `<div class="section-head"><h2>今日预测</h2><div class="section-meta"><div class="segment-group" aria-label="预测图表视图"><button class="segment" type="button" data-forecast-view="cumulative" aria-pressed="${mode === 'cumulative'}">累计走势</button><button class="segment" type="button" data-forecast-view="hourly" aria-pressed="${mode === 'hourly'}">每小时</button></div><span>${escape(payload.date)} · ${escape(LABELS[selected] || selected)}</span></div></div>`
     if (!row) {
       root.innerHTML = heading + '<p class="df-note">此平台暂无今日预测数据。</p>'
       return

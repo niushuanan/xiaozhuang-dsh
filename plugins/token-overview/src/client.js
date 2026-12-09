@@ -137,8 +137,8 @@ window.__ModuleLoader__.load({
       return new Date(value).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     }
     function rangeCopy(rangeId, range) {
-      if (rangeId === 'today') return '今日 00:00 至当前'
       const start = range?.start
+      if (rangeId === 'today') return start ? `${start.slice(5)} 00:00 起` : '今日用量'
       const end = range?.end
       if (typeof start !== 'string' || typeof end !== 'string') return '统计区间'
       if (rangeId === 'all') return `${start} 至 ${end}`
@@ -165,14 +165,13 @@ window.__ModuleLoader__.load({
             React.createElement('span', null, label), React.createElement('strong', null, value)))))
     }
 
-    function Trend({ range, rangeId, updatedAt, forecast, forecastError }) {
+    function Trend({ range, rangeId, updatedAt, forecast, forecastDelayed }) {
       const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
       const current = rangeId === 'today' && forecast?.date === today && range.range?.start === today && Array.isArray(forecast.trend) ? forecast : null
       const prediction = current?.forecasts.all.reliability.hourlyAvailable !== false ? current : null
       const rows = current?.trend ?? range.trend ?? []
       const max = Math.max(1, ...rows.map(item => (Number(item.processedTokens) || 0) + (prediction ? item.remainingTokens : 0)))
       const total = current ? current.forecasts.all.actual : Number(range.metrics?.processedTokens) || rows.reduce((sum, item) => sum + (Number(item.processedTokens) || 0), 0)
-      const delayed = prediction && (forecastError || Date.now() - prediction.generatedAt > 360000)
       const initialIndex = current ? Math.min(7, Math.floor(current.cutoffHour / 3)) : Math.max(0, rows.reduce((last, item, index) => (Number(item.processedTokens) || 0) > 0 ? index : last, 0))
       const [activeIndex, setActiveIndex] = React.useState(initialIndex)
       React.useEffect(() => { setActiveIndex(initialIndex) }, [rangeId, rows.length, current?.date])
@@ -192,7 +191,7 @@ window.__ModuleLoader__.load({
           rangeId === 'today' ? React.createElement('div', { className: 'to-trend-summary' },
             React.createElement('span', null, '今日已用', React.createElement('strong', null, compact(total, true))),
             React.createElement('span', null, prediction ? '全天预计' : current ? '小时记录不足，暂无法预测' : '全天预计准备中', prediction ? React.createElement('strong', null, '≈ ' + compact(prediction.forecasts.all.total, true)) : null,
-              prediction ? React.createElement('small', null, delayed ? '更新延迟' : prediction.forecasts.all.reliability.provisional ? '暂定' : '') : null),
+              prediction ? React.createElement('small', null, forecastDelayed ? '更新延迟' : prediction.forecasts.all.reliability.provisional ? '暂定' : '') : null),
             prediction ? React.createElement('span', { className: 'to-trend-key', 'data-first': true }, React.createElement('i', { className: 'to-trend-swatch', 'aria-hidden': true }), '已用') : null,
             prediction ? React.createElement('span', { className: 'to-trend-key' }, React.createElement('i', { className: 'to-trend-swatch', 'data-predicted': true, 'aria-hidden': true }), '预计剩余') : null) : null,
           React.createElement('div', { className: 'to-trend-tooltip', role: 'status', 'aria-live': 'polite', 'data-trend-tooltip': '', 'data-forecast': Boolean(prediction) }, tooltipItems.map(([label, value]) =>
@@ -219,7 +218,7 @@ window.__ModuleLoader__.load({
                     React.createElement('span', { className: 'to-bar-fill', 'data-empty': value === 0, 'data-stacked': remaining > 0, style: { '--to-height': height + 'px' } })),
                   React.createElement('span', { className: 'to-bar-label', 'aria-hidden': true }, showLabel ? item.label : ''))
               })))),
-        rangeId === 'today' ? React.createElement('p', { className: 'to-method' }, `今日 24 小时按北京时间分为 8 个区间，每 3 小时一柱。移动鼠标或使用键盘聚焦任一柱即可查看精确数据。${current ? '用量截至 ' + clock(current.generatedAt) + (prediction ? ' · 预测约每 3 分钟更新。' : '。') : '用量更新于 ' + clock(updatedAt) + '。'}`) : null)
+        rangeId === 'today' ? React.createElement('p', { className: 'to-method' }, `今日 24 小时按北京时间分为 8 个区间，每 3 小时一柱。移动鼠标或使用键盘聚焦任一柱即可查看精确数据。用量截至 ${clock(current?.generatedAt ?? updatedAt)}。`) : null)
     }
 
     function RankedList({ title, rows, model }) {
@@ -290,7 +289,7 @@ window.__ModuleLoader__.load({
           title: 'Token 总览',
           description: overview === undefined ? '统一查看这台电脑上的 AI 模型处理量、缓存、调用与成本。' : overview.clients.join(' · '),
         }),
-        React.createElement('div', { className: 'to-freshness' }, `每 10 分钟更新 · 更新于 ${clock(snapshot?.updatedAt)}`),
+        React.createElement('div', { className: 'to-freshness' }, overview ? `报表更新于 ${clock(overview.generatedAt)}（北京时间）` : '等待首份数据'),
         React.createElement('div', { className: 'to-ranges', role: 'group', 'aria-label': '统计范围' }, RANGE_OPTIONS.map(option =>
           React.createElement('button', { key: option.id, type: 'button', className: 'to-range', 'aria-pressed': rangeId === option.id, onClick: () => setRangeId(option.id) }, option.label))),
         networkError && overview === undefined
@@ -306,14 +305,14 @@ window.__ModuleLoader__.load({
                   React.createElement(Kpi, { label: 'API 等价成本', value: money(metrics.cost), note: '统一公开价估算' })),
                 React.createElement(Breakdown, { metrics }),
                 React.createElement(UsageJourney, { journey: overview.journey, reportUrl: snapshot?.reportUrl })),
-              React.createElement(Trend, { range, rangeId, updatedAt: snapshot?.updatedAt, forecast: snapshot?.forecast, forecastError: networkError || snapshot?.forecastError || snapshot?.lastError }),
+              React.createElement(Trend, { range, rangeId, updatedAt: snapshot?.updatedAt, forecast: snapshot?.forecast, forecastDelayed: networkError || snapshot?.forecastStale || Boolean(snapshot?.forecastError) }),
               React.createElement(RankedList, { title: '客户端明细', rows: range.clients, model: false }),
               React.createElement(RankedList, { title: '模型明细', rows: range.models, model: true }),
               React.createElement(Coverage, { overview })),
         snapshot?.reportUrl ? React.createElement('section', { className: 'to-detail' },
           React.createElement('div', { className: 'to-detail-main' }, React.createElement('h3', { className: 'to-detail-title' }, '详细数据'), React.createElement('p', { className: 'to-detail-copy' }, '查看逐日记录、累计趋势、里程碑与使用历程、今日逐小时预测、日历与时段热力图。')),
           React.createElement('a', { className: 'to-report-link', href: snapshot.reportUrl }, '打开详细数据', React.createElement(IconRightUpOutlineMedium, { size: 10 }))) : null,
-        overview ? React.createElement('p', { className: 'to-source' }, `数据引擎 Tokscale ${overview.runtime.version} · ${overview.runtime.source} · 后台每 10 分钟生成完整快照`, snapshot?.lastError ? ' · 本轮更新失败，已保留上次快照' : '') : null)
+        overview ? React.createElement('p', { className: 'to-source' }, `数据引擎 Tokscale ${overview.runtime.version} · ${overview.runtime.source}`, snapshot?.lastError ? ' · 本轮更新失败，已保留上次快照' : '') : null)
     }
 
     return {

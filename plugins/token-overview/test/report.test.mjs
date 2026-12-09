@@ -153,15 +153,16 @@ test('daily forecast renders daily totals, hourly chart and collapsed uncertaint
 test('a new report day advances date bounds while preserving a selected historical start', async () => {
   const page = await readFile(new URL('../assets/report.html', import.meta.url), 'utf8')
   const source = page.match(/<script>\s*([\s\S]*?)<\/script>/)[1]
-  const fields = Object.fromEntries(['startDate', 'endDate', 'notice'].map(id => [id, { max: '2026-10-15', classList: { toggle() {} } }]))
+  const fields = Object.fromEntries(['startDate', 'endDate', 'asOf', 'notice'].map(id => [id, { max: '2026-10-15', classList: { toggle() {} } }]))
   const result = await runInNewContext(source + `\nrenderAll = () => {}; state.start = '2026-10-01'; state.end = '2026-10-15';
     (async () => { await refreshReportData(); return { start: state.start, end: state.end }; })();`, {
     window: { __TOKSCALE_DATA__: { days: ['2026-10-01', '2026-10-15'] }, addEventListener() {} },
     document: { getElementById: id => fields[id], querySelector: () => null },
     setInterval: () => 1, clearInterval() {}, Intl, Date,
-    fetch: async () => ({ ok: true, json: async () => ({ generatedAt: 2, data: { days: ['2026-10-01', '2026-10-15', '2026-10-16'], meta: { report: {} } }, hourly: {} }) }),
+    fetch: async () => ({ ok: true, json: async () => ({ generatedAt: 2, data: { days: ['2026-10-01', '2026-10-15', '2026-10-16'], meta: { generatedAt: '2026-10-16T11:38:00Z' } }, hourly: {} }) }),
   })
   assert.equal(result.start, '2026-10-01')
+  assert.match(fields.asOf.textContent, /报表截至.*19:38（北京时间）/)
   assert.equal(result.end, '2026-10-16')
   assert.equal(fields.startDate.max, '2026-10-16')
   assert.equal(fields.endDate.max, '2026-10-16')

@@ -44,6 +44,11 @@
 
 ## 4. 最近改了什么
 
+### 2026-12-09 19:52 · 补齐 Antigravity 小时用量
+
+- 今日预测的「今日已用」、分平台用量和小时图纳入 Antigravity CLI 与 Antigravity 扩展。完整报表和预测各自显示北京时间的统计截止时间，方便按同一时段核对用量。
+- 改动在 `plugins/token-overview/src/{index.js,client.js}`、`assets/{report.html,forecast.js}`、`test/{collector,client-contract,report}.test.mjs` 和插件 `README.md`，覆盖 Token 总览、详细报表和预测。项目用途、目录和入口仍适用。
+
 ### 2026-12-09 00:59 · 按当日进度比较月度 Token 用量
 
 - 月榜按上海当天的日号，比较各月从月初至同一日的累计 Token。短月取月末，日期、平台和模型沿用报告筛选。排名、用量条、主要平台和点进月份看到的逐日记录使用同一时间范围。
