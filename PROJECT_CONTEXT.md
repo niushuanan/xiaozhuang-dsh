@@ -49,6 +49,7 @@
 - 设置页「今天」和详细报告共用同一批用量。报告页首显示今日已用和北京时间，汇总、图表、平台、模型和厂商同步更新。跨零点扩展跟随最新日期的范围，手动选定历史日期时保留范围。
 - `plugins/token-overview/src/{index,model-data,forecast-service,forecast-worker,forecast,forecast-forest,client}.js` 和 `assets/{report.html,forecast.js}` 接入真实模型分项。历史报告从磁盘发送，预测约每四分钟用最新实测重算。工作线程复用磁盘上的历史训练和回测结果，计算后释放。新的一天从已保留的历史起算。
 - `plugins/token-overview/support/dsh-intraday-cache.patch` 让共享 DSH 扫描器复用未变更会话的当日用量。定向回归覆盖跨日、模型与小时对账和历史报告读取。详细分析图临近视口时绘制。影响 DSH 的 Token 总览、详细报告和共享 DSH 采集器。
+- 重启后如果某个客户端采集超时，`plugins/token-overview/src/index.js` 保留同日已成功的来源，重试时从缺失或到期的来源继续。整批核对通过后更新报告，避免展示不完整的总量。
 
 ### 2026-12-09 22:51 · 今日 Token 用量快刷与采集降载
 

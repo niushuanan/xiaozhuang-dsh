@@ -33,7 +33,7 @@ const OTHER_SOURCES_INTERVAL_MS = 2 * 60_000
 const FORECAST_FIT_INTERVAL_MS = 4 * 60_000
 const LIVE_VIEW_WINDOW_MS = 60_000
 const LIVE_RETRY_MS = 15_000
-const LIVE_SCAN_TIMEOUT_MS = 90_000
+const LIVE_SCAN_TIMEOUT_MS = 135_000
 export const RETRY_INTERVAL_MS = 60_000
 export const REPORT_SCRIPT = join(homedir(), '.codex', 'skills', 'tokscale-token-report', 'scripts', 'tokscale_token_report.py')
 export const DEFAULT_ARTIFACT_ROOT = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'token-overview')
@@ -627,7 +627,7 @@ export async function collectHourlySnapshot(directory, reportScript, runCommand,
     cache.date = range.start
     cache.pricingDirectory = undefined
     cache.codex = undefined
-    cache.other = undefined
+    cache.other = new Map()
   }
   const pricingDirectory = cache?.pricingDirectory ?? await prepareHourlyPricing(pricingRoot, runtime)
   if (cache) cache.pricingDirectory = pricingDirectory
@@ -638,16 +638,15 @@ export async function collectHourlySnapshot(directory, reportScript, runCommand,
   }
   const codexHome = codexView?.home
   const sampledAt = Date.now()
-  const other = cache?.other
-  const reuseOther = other && sampledAt - other.sampledAt < OTHER_SOURCES_INTERVAL_MS
   const datasets = []
   for (const client of HOURLY_CLIENTS) {
     if (client === 'codex' && cache?.codex && codexView && !codexView.changed) {
       datasets.push(cache.codex)
       continue
     }
-    if (client !== 'codex' && reuseOther) {
-      datasets.push(other.datasets.find(dataset => dataset.client === client))
+    const previous = cache?.other.get(client)
+    if (previous && sampledAt - previous.sampledAt < OTHER_SOURCES_INTERVAL_MS) {
+      datasets.push(previous.dataset)
       continue
     }
     if (client === 'codex' && cache) cache.codex = undefined
@@ -655,7 +654,10 @@ export async function collectHourlySnapshot(directory, reportScript, runCommand,
       const usage = await collectNativeUsage(command, runCommand, pricingDirectory, range, runtime, client,
         client === 'codex' ? codexHome : undefined, options.intraday)
       datasets.push(usage)
-      if (client === 'codex' && cache) cache.codex = usage
+      if (cache) {
+        if (client === 'codex') cache.codex = usage
+        else cache.other.set(client, { sampledAt: Date.now(), dataset: usage })
+      }
       continue
     }
     const run = await runCommand(command[0], [
@@ -675,7 +677,6 @@ export async function collectHourlySnapshot(directory, reportScript, runCommand,
     const scan = await runCommand(process.execPath, [helper, '--root', runtime.dsh.sessionsRoot, ...since], { captureLimit: Number.POSITIVE_INFINITY })
     sessions = ndjsonSessions(scan.stdout)
   }
-  if (cache && !reuseOther) cache.other = { sampledAt, datasets: datasets.filter(dataset => dataset.client !== 'codex') }
   const cutoff = Date.now()
   const snapshotRuntime = { ...runtime, generatedAt: new Date(cutoff).toISOString() }
   const hourly = mergeHourlyToday(foldTodayEntries(datasets, localDateKey(cutoff)), sessions, snapshotRuntime)

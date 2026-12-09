@@ -4,7 +4,8 @@ import { appendFile, mkdtemp, mkdir, readFile, stat, writeFile, rm } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
-import { apply, createCollector, FORECAST_INTERVAL_MS } from '../src/index.js'
+import { apply, collectHourlySnapshot, createCollector, FORECAST_INTERVAL_MS, HOURLY_CLIENTS } from '../src/index.js'
+import { forecastClock } from '../src/forecast-history.js'
 import { updateRollout } from '../src/intraday-codex.js'
 
 test('keeps accounting rows and resumes from the last complete line in a growing rollout', async t => {
@@ -111,6 +112,42 @@ if(args[0]==='hourly'||args[0]==='models') {
   }
 })
 
+
+test('retries the remaining clients after a source fails and publishes a complete sample', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-live-usage-retry-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const { date } = forecastClock(Date.now())
+  const range = { start: date, end: date }
+  const runtime = { runtime: { command: ['tokscale'], version: '4.24.0' } }
+  const cache = {}
+  const attempted = []
+  let retry = false
+  const run = async (program, args, options) => {
+    if (program === process.execPath) return { stdout: JSON.stringify({ home: directory, changed: !retry }) }
+    const client = args[args.indexOf('--client') + 1]
+    attempted.push(client)
+    if (client === 'workbuddy' && !retry) throw new Error('workbuddy timed out')
+    const tokens = { input: 40, output: 2, cacheRead: 60, cacheWrite: 0, reasoning: 0 }
+    const models = [['test-model', { tokens, messages: 1, cost: 0 }]]
+    const nativeCache = {
+      enabledClients: [client], reportScope: { since: date, until: date },
+      data: {
+        hourly: [{ datetime: date + ' 00:00:00', tokens, models, messageCount: 1, cost: 0 }],
+        daily: [{ date, sourceBreakdown: [[client, { models }]] }],
+      },
+    }
+    await writeFile(join(options.env.TOKSCALE_CONFIG_DIR, 'cache', 'tui-data-cache.json'), JSON.stringify(nativeCache))
+  }
+  const collect = () => collectHourlySnapshot(directory, 'unused', run, range, { intraday: true, cache, runtime })
+  await assert.rejects(collect(), /workbuddy timed out/)
+  assert.deepEqual(attempted, HOURLY_CLIENTS.slice(0, 4))
+  retry = true
+  attempted.length = 0
+  const sample = await collect()
+  assert.deepEqual(attempted, HOURLY_CLIENTS.slice(3))
+  assert.deepEqual(sample.contribution.clients.map(row => row.client), HOURLY_CLIENTS)
+  assert.equal(sample.hourly.entries[0].messageCount, HOURLY_CLIENTS.length)
+})
 
 test('memory pressure defers new collection and cached report reads validate generation time', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-token-policy-'))
