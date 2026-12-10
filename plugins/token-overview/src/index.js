@@ -18,6 +18,7 @@ import { pipeline } from 'node:stream/promises'
 import { prepareHourlyPricing } from './hourly-pricing.js'
 import { mergeForecastHistory, forecastClock, reportTimestamp } from './forecast-history.js'
 import { applyLiveObservation } from './forecast-live.js'
+import { FORECAST_MODEL } from './forecast-accuracy.js'
 import { createForecastService } from './forecast-service.js'
 import { buildUsageJourney } from './journey.js'
 import { normalizeModelId } from './model-data.js'
@@ -1045,8 +1046,10 @@ export function createCollector(config = {}) {
   const start = async () => {
     await mkdir(root, { recursive: true })
     active = await readMarker(root) ?? await detectLatestSlot(root)
-    try { fitted = forecast = await readJson(join(root, 'forecast.json')) }
-    catch (error) { if (error.code !== 'ENOENT') forecastError = error.message }
+    try {
+      const saved = await readJson(join(root, 'forecast.json'))
+      if (saved?.model === FORECAST_MODEL && saved.date === forecastClock(Date.now()).date) fitted = forecast = saved
+    } catch (error) { if (error.code !== 'ENOENT') forecastError = error.message }
     nextForecastAt = Date.now()
     if (active !== undefined) {
       phase = 'ready'

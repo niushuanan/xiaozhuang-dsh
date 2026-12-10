@@ -1,24 +1,27 @@
 /** Direct multi-horizon regression using the maintained mljs CART forest. */
 import { RandomForestRegression } from 'ml-random-forest'
-import { contextFor, horizonFeatures, age } from './forecast-context.js'
+import { contextFor, horizonFeatures, age, MIN_HOURLY_DAYS } from './forecast-context.js'
 
 const ORIGINS = [0, 3, 6, 8, 9, 12, 15, 16, 18, 20, 21, 23]
 // CART scans each split against every row; bound the origin/horizon expansion before fitting.
 const MAX_TRAIN_ROWS = 256
+const MAX_TRAIN_DAILY_RATIO = 4
 
 /** Fit one past-only client model; rows from a day always stay in the same temporal fold. */
 export function fitHourlyForest(days, client, date, contextAt = (target, cut) => contextFor(days, client, target, cut)) {
   const complete = days.filter(day => day.date < date && age(date, day.date) <= 56 && !day.estimated && day.complete[client])
   const positive = complete.filter(day => day.totals[client]?.tokens > 0)
-  if (positive.length < 3) return null
+  if (positive.length < MIN_HOURLY_DAYS) return null
   const trainingDays = complete.filter(day => day.date >= positive[0].date).slice(-28)
   const targets = []
   for (const day of trainingDays) {
     for (const cut of ORIGINS) {
       const context = contextAt(day.date, cut)
       if (!context.past.slice(-28).some(before => before.totals[client].tokens > 0)) continue
+      // Bound the training label's daily ratio when a small earlier baseline precedes heavy usage.
+      const scale = Math.max(context.scale, day.totals[client].tokens / MAX_TRAIN_DAILY_RATIO)
       for (let hour = cut; hour < 24; hour++) {
-        targets.push({ context, hour, value: day.hours[client][hour].tokens / context.scale })
+        targets.push({ context, hour, value: day.hours[client][hour].tokens / scale })
       }
     }
   }

@@ -1,6 +1,6 @@
 /** Nonlinear direct hourly forecasts with causal temporal selection and observed-outcome comparisons. */
 import { forecastClock, TIME_ZONE } from './forecast-history.js'
-import { sum, mean, age, weekday, quantile, metric, clamp, contextFor, previousDate } from './forecast-context.js'
+import { sum, mean, age, weekday, quantile, metric, clamp, contextFor, previousDate, MIN_HOURLY_DAYS } from './forecast-context.js'
 import { fitHourlyForest, forestHours, loadHourlyForest } from './forecast-forest.js'
 import { errorSummary, FORECAST_MODEL } from './forecast-accuracy.js'
 
@@ -135,7 +135,7 @@ function rolling(state, client, cut, beforeDate) {
 function calibrate(row, records) {
   const positive = records.filter(item => item.actual > 0)
   const residuals = positive.map(item => item.error / Math.max(1, item.scale) * row.scale)
-  const provisional = positive.length < 8 || row.reliability.hourlyDays < 8 || row.reliability.provisional === true
+  const provisional = positive.length < 8 || row.reliability.hourlyDays < MIN_HOURLY_DAYS || row.reliability.provisional === true
   const width = Math.max(row.remaining, row.prior) * .75
   row.lower = Math.max(row.actual, row.total + (provisional ? -width : Math.min(0, quantile(residuals, .1))))
   row.upper = row.total + (provisional ? width : Math.max(0, quantile(residuals, .9)))

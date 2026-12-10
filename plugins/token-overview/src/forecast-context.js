@@ -1,4 +1,5 @@
 /** Past-only feature construction shared by nonlinear hourly predictors. */
+export const MIN_HOURLY_DAYS = 8
 export const sum = values => values.reduce((n, value) => n + value, 0)
 export const clamp = (value, low, high) => Math.max(low, Math.min(high, value))
 export const mean = values => values.length ? sum(values) / values.length : 0

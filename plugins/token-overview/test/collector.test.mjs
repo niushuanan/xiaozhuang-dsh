@@ -70,8 +70,13 @@ if(args[0]==='hourly'||args[0]==='models') {
  for(const name of ['report.html','data.js','chart.umd.min.js']) await writeFile(join(dir,name),'');
 }`
   await writeFile(runner, script)
+  const oldForecast = { model: 'bounded-forest-kernel-v3', date: forecastClock(Date.now()).date,
+    forecasts: { all: { total: 44_979_000_000 } } }
+  await writeFile(join(root, 'forecast.json'), JSON.stringify(oldForecast))
   const collector = createCollector({ artifactRoot: root, reportScript: runner, python: process.execPath })
   try {
+    await collector.start()
+    assert.equal(collector.snapshot().forecast, undefined)
     await collector.refresh()
     const initial = collector.snapshot()
     assert.equal(initial.phase, 'ready')

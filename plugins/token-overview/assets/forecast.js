@@ -38,6 +38,7 @@
     const coverage = comparison?.week?.days > 0 && comparison.week.days < 7 ? `近 7 天仅有 ${comparison.week.days} 天完整小时记录，均值按这些天计算。` : ''
     const yesterdayNote = comparison?.yesterday?.available === false ? ' · 昨天小时记录不完整，暂无法对比' : ''
     const available = reliability.hourlyAvailable !== false
+    const unavailableCopy = payload.calculatedAt ? '缺少完整小时记录，暂不能估计剩余用量' : '正在计算今日预测'
     root.innerHTML = heading + `
       <dl class="df-summary">
         <div><dt>全天预计</dt><dd>${available ? compact(row.total) : '—'} <small>Token</small></dd></div>
@@ -45,9 +46,9 @@
         <div><dt>预计剩余</dt><dd>${available ? compact(row.remaining) : '—'}</dd></div>
       </dl>
       <div class="df-chart"><canvas id="dailyForecastChart" role="img" aria-label="${mode === 'cumulative' ? '累计走势：今日已用实线、未来预测虚线，叠加昨天与近七天均值' : '每小时并排柱状对比：今天已用与预计剩余叠为一柱，旁边为昨天与近七天均值'}"></canvas></div>
-      <div class="df-caption"><span>${available ? `全天预测范围 ${compact(row.lower)} — ${compact(row.upper)}${reliability.provisional ? '（样本不足，暂定）' : ''}` : '缺少完整小时记录，暂不能估计剩余用量'}${yesterdayNote}</span><span role="status" class="${stale ? 'df-stale' : ''}">用量截至 ${time(payload.generatedAt)}${fitCopy}${updateCopy}</span></div>
+      <div class="df-caption"><span>${available ? `全天预测范围 ${compact(row.lower)} — ${compact(row.upper)}${reliability.provisional ? '（样本不足，暂定）' : ''}` : unavailableCopy}${yesterdayNote}</span><span role="status" class="${stale ? 'df-stale' : ''}">用量截至 ${time(payload.generatedAt)}${fitCopy}${updateCopy}</span></div>
       <details class="df-details"${open ? ' open' : ''}><summary>预测说明与历史误差</summary>
-        <p class="df-note">逐小时随机森林结合历史轨迹匹配，直接估计未来各小时用量。可用完整正用量小时记录 ${reliability.hourlyDays} 天；${reliability.provisional ? '样本尚少，当前范围暂定。' : '范围根据历史预测误差估计。'}${coverage}日期筛选不改变今日预测。</p>
+        <p class="df-note">预测参考历史小时用量和今日已用。完整且有用量的历史记录有 ${reliability.hourlyDays} 天。${reliability.provisional ? '样本尚少，当前范围暂定。' : '范围根据历史预测误差估计。'}${coverage}日期筛选不改变今日预测。</p>
         <p class="df-note">${accuracyCopy}新任务和使用习惯变化会改变结果，不能保证每一天都在 10% 内。</p>
         <table><thead><tr><th>历史重放时点</th><th>样本</th><th>总量误差</th><th>10% 内</th></tr></thead><tbody>${row.backtest.byHour.map(item => `<tr><td>${String(item.hour).padStart(2, '0')}:00</td><td>${item.samples} 天</td><td>${pct(item.wape)}</td><td>${item.withinTarget ?? '—'} / ${item.samples}</td></tr>`).join('')}</tbody></table>
         <p class="df-note">历史重放只用当时之前的数据，与真正发出后结算的预测分开统计。总量误差 = 绝对误差合计 ÷ 实际用量合计；零用量日单列，不计百分比达标。</p>

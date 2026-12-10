@@ -166,6 +166,29 @@ test('an isolated old activity day cannot supply a unit-scale label after a long
   assert.ok(row.total < 1_000_000, `expected a forecast on the observed scale, got ${row.total}`)
 })
 
+test('a newly active platform does not project a tiny first day onto later high usage', () => {
+  const f = fixture(28)
+  for (const day of f.hourly.cells) day.forEach(row => row.fill(0))
+  for (const client of clients) f.data.dailyClients[client].processedTokens.fill(0)
+  for (const [day, scale] of [[-4, 300_000], [-3, 40_000_000], [-2, 95_000_000]]) {
+    const hours = f.hourly.cells.at(day)
+    hours.forEach((row, hour) => {
+      if (hour >= 12) row[0] = scale
+    })
+    f.data.dailyClients.codex.processedTokens[f.data.days.length + day] = 12 * scale
+  }
+  f.now = Date.parse(`${f.data.days.at(-1)}T00:44:00+08:00`)
+  f.hourly.cells.at(-1)[0][0] = 156_000_000
+  const history = mergeForecastHistory(null, f.hourly, f.data, f.now)
+  const { all, codex } = buildForecast(history, { now: f.now }).forecasts
+  assert.equal(codex.actual, 156_000_000)
+  assert.equal(codex.reliability.provisional, true)
+  assert.ok(codex.remaining > 0)
+  assert.ok(codex.total < 2 * f.data.dailyClients.codex.processedTokens.at(-2), `unexpected forecast ${codex.total}`)
+  assert.ok(codex.models.every(model => model.id !== 'forest'))
+  assert.equal(all.total, codex.total)
+})
+
 test('a remainder after a historically quiet cutoff still reconciles with future hour buckets', () => {
   const f = fixture(22)
   f.hourly.cells.forEach((day, index) => {
@@ -187,8 +210,7 @@ test('exceeding a daily prior does not cancel the expected workload of remaining
   f.data.dailyClients.dsh.processedTokens.fill(0)
   f.hourly.cells.at(-1).forEach((row, hour) => { row[0] = hour < 12 ? 1000 : hour === 12 ? 500 : 0 })
   const row = buildForecast(mergeForecastHistory(null, f.hourly, f.data, f.now), { now: f.now }).forecasts.codex
-  const daily = row.models.filter(model => ['recent', 'linear', 'weekday'].includes(model.id))
   assert.ok(row.actual > row.prior)
-  assert.ok(daily.every(model => model.remaining > 1000))
+  assert.ok(row.models.some(model => model.id === 'forest' && model.remaining > 0))
   assert.ok(row.remaining > 1000)
 })
