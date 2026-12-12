@@ -145,7 +145,7 @@ test('the latest contribution supplies the report total, token types, model and 
   const observedAt = Date.parse('2026-12-09T16:03:00Z')
   const day = {
     date: '2026-12-10', observedAt, revision: observedAt,
-    clients: [{ client: 'codex', modelId: 'gpt-6.2-sol', providerId: 'proxy',
+    clients: [{ client: 'codex', modelId: 'gpt-6.3-astra', providerId: 'proxy',
       tokens: { input: 60, cacheRead: 844, cacheWrite: 4, output: 12 }, messages: 2, cost: 1 }],
   }
   const fields = {}
@@ -156,7 +156,8 @@ test('the latest contribution supplies the report total, token types, model and 
     updateReportTimestamp();
     const first = {day:state.end,total:sourceForClient('all').processedTokens[1]};
     applyLiveUsage([day]);
-    const model = TokenModels.filterDashboard(DATA,{vendor:'OpenAI',model:'gpt-6.2-sol'});
+    const model = TokenModels.filterDashboard(DATA,{vendor:'OpenAI',query:'Astra6.3'});
+    renderPricingTable();
     JSON.stringify({ first, total:sourceForClient('codex').processedTokens[1],
       types: ['inputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'outputTokens'].map(key => model.dailyTotals[key][1]),
       label:document.getElementById('asOf').textContent });`, {
@@ -168,6 +169,7 @@ test('the latest contribution supplies the report total, token types, model and 
   assert.deepEqual(view.first, { day: '2026-12-10', total: 920 })
   assert.equal(view.total, 920)
   assert.deepEqual(view.types, [60, 844, 4, 12])
+  assert.match(fields.pricingTable.innerHTML, /gpt-6\.3-astra.*单价待更新/)
   assert.match(view.label, /今日已用 920 Token.*00:03/)
 })
 

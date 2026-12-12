@@ -1,12 +1,35 @@
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 const FIELDS = {
   input: 'input_cost_per_token',
   output: 'output_cost_per_token',
   cacheRead: 'cache_read_input_token_cost',
   cacheWrite: 'cache_creation_input_token_cost',
+}
+
+/** Supplement the last report with exact OpenAI prices for models first used since that scan. */
+export async function withLivePrices(runtime) {
+  const { cachePath, official } = runtime.pricingCache ?? {}
+  if (!cachePath || !official?.ttlSeconds) return runtime
+  let source
+  try {
+    const file = join(dirname(cachePath), 'official-pricing-cache.json')
+    source = JSON.parse(await readFile(file, 'utf8')).sources?.openai
+  } catch (error) {
+    // Usage remains available when the optional local price cache is unreadable.
+    if (error instanceof SyntaxError || error.code) return runtime
+    throw error
+  }
+  const age = Date.now() - Date.parse(source?.fetchedAt)
+  if (source?.parserRevision !== 2 || !(age >= 0 && age < official.ttlSeconds * 1000)) return runtime
+  const rows = runtime.pricingRows ?? []
+  const known = new Set(rows.map(row => row.model))
+  const livePrices = Object.values(source.rows ?? {})
+    .filter(row => row.status === 'matched' && row.model === row.matchedKey && !known.has(row.model))
+    .map(row => ({ ...row, fetchedAt: source.fetchedAt, stale: false }))
+  return { ...runtime, pricingRows: [...rows, ...livePrices], livePrices }
 }
 
 /** Pass the Skill's price snapshot into Tokscale's native per-message calculator.

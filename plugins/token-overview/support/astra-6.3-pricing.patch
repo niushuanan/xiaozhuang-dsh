@@ -1,0 +1,83 @@
+--- a/scripts/official_pricing.py
++++ b/scripts/official_pricing.py
+@@ -230,9 +230,15 @@
+         except OSError:
+             pass  # Readable prices remain usable when the optional cache cannot be written.
+     rows = {}
+-    for value in sources.values():
+-        for model, price in value["rows"].items():
+-            current = {**price, "fetchedAt": value.get("fetchedAt"), "stale": not fresh(value.get("fetchedAt"))}
++    for source, value in sources.items():
++        prices = dict(value["rows"])
++        # A new model can ship while yesterday's provider table is still cached.
++        for model, price in bundled.get(source, {}).get("rows", {}).items():
++            if price.get("fetchedAt", "") > value.get("fetchedAt", ""):
++                prices.setdefault(model, price)
++        for model, price in prices.items():
++            fetched_at = price.get("fetchedAt", value.get("fetchedAt"))
++            current = {**price, "fetchedAt": fetched_at, "stale": not fresh(fetched_at)}
+             expiry = current.get("promotionEndsAt")
+             if expiry and dt.datetime.now(dt.timezone.utc) >= dt.datetime.fromisoformat(expiry):
+                 current.update(current["listRates"])
+--- a/assets/official-pricing.json
++++ b/assets/official-pricing.json
+@@ -598,6 +598,25 @@
+           },
+           "sourceUrl": "https://developers.openai.com/api/docs/pricing"
+         },
++        "gpt-6.3-astra": {
++          "model": "gpt-6.3-astra",
++          "matchedKey": "gpt-6.3-astra",
++          "input": 8.0,
++          "cacheRead": 0.4,
++          "cacheWrite": 10.0,
++          "output": 40.0,
++          "source": "OpenAI 官方 · 标准短上下文",
++          "basis": "标准短上下文",
++          "status": "matched",
++          "longContext": {
++            "input": 16.0,
++            "cacheRead": 0.8,
++            "cacheWrite": 20.0,
++            "output": 60.0
++          },
++          "sourceUrl": "https://developers.openai.com/api/docs/pricing",
++          "fetchedAt": "2026-12-12T04:09:58.571863+00:00"
++        },
+         "gpt-rosalind-discovery": {
+           "model": "gpt-rosalind-discovery",
+           "matchedKey": "gpt-rosalind-discovery",
+--- a/tests/test_official_pricing.py
++++ b/tests/test_official_pricing.py
+@@ -16,8 +16,9 @@
+         self.runtime = report.TokscaleRuntime(command=("tokscale",), version="4.5.3", source="installed")
+
+-    def test_gpt_62_uses_bundled_official_standard_rates_when_offline(self):
++    def test_gpt_6_uses_bundled_official_standard_rates_when_offline(self):
+         expected = {
+             "gpt-6.2-astra": (8, .4, 10, 40),
+             "gpt-6.2-sol": (2, .1, 2.5, 10),
++            "gpt-6.3-astra": (8, .4, 10, 40),
+         }
+         keys = ("input", "cacheRead", "cacheWrite", "output")
+@@ -37,7 +38,19 @@
+                 self.assertEqual(result["sourceUrl"], "https://developers.openai.com/api/docs/pricing")
+             entries.append({"modelId": model, "tokens": dict.fromkeys(keys, 1_000_000), "cost": 0})
+-        report.reprice_graph_costs({"contributions": [{"clients": entries}]}, rows, label="GPT-6.2 standard")
++        report.reprice_graph_costs({"contributions": [{"clients": entries}]}, rows, label="GPT-6 standard")
+         self.assertAlmostEqual(entries[0]["cost"], 58.4)
+         self.assertAlmostEqual(entries[1]["cost"], 14.6)
++        self.assertAlmostEqual(entries[2]["cost"], 58.4)
++
++    def test_new_astra_rate_fills_a_prelaunch_cache_without_redating_older_prices(self):
++        source = official.read_state(official.BUNDLED_PATH)["sources"]["openai"]
++        previous = {**source, "rows": {"gpt-6.2-astra": source["rows"]["gpt-6.2-astra"]}}
++        with tempfile.TemporaryDirectory() as directory:
++            path = Path(directory) / "prices.json"
++            path.write_text(json.dumps({"revision": official.REVISION, "sources": {"openai": previous}}))
++            with mock.patch.object(official, "fetch_prices", side_effect=OSError("offline")):
++                prices, _ = official.load_official_prices(path)
++        self.assertEqual(prices["gpt-6.3-astra"]["fetchedAt"], source["rows"]["gpt-6.3-astra"]["fetchedAt"])
++        self.assertEqual(prices["gpt-6.2-astra"]["fetchedAt"], previous["fetchedAt"])
+
+     def test_official_aliases_override_zero_subscription_and_old_prices(self):

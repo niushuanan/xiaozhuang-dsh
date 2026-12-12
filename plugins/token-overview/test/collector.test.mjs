@@ -7,6 +7,7 @@ import { createServer } from 'node:http'
 import { apply, collectHourlySnapshot, createCollector, FORECAST_INTERVAL_MS, HOURLY_CLIENTS } from '../src/index.js'
 import { forecastClock } from '../src/forecast-history.js'
 import { updateRollout } from '../src/intraday-codex.js'
+import { withLivePrices } from '../src/hourly-pricing.js'
 
 test('keeps accounting rows and resumes from the last complete line in a growing rollout', async t => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-rollout-'))
@@ -123,7 +124,15 @@ test('retries the remaining clients after a source fails and publishes a complet
   t.after(() => rm(directory, { recursive: true, force: true }))
   const { date } = forecastClock(Date.now())
   const range = { start: date, end: date }
-  const runtime = { runtime: { command: ['tokscale'], version: '4.24.0' } }
+  const astra = { model: 'gpt-6.3-astra', matchedKey: 'gpt-6.3-astra', status: 'matched',
+    input: 8, output: 40, cacheRead: .4, cacheWrite: 10 }
+  await writeFile(join(directory, 'official-pricing-cache.json'), JSON.stringify({
+    sources: { openai: { fetchedAt: new Date().toISOString(), parserRevision: 2, rows: { [astra.model]: astra } } },
+  }))
+  const runtime = await withLivePrices({
+    runtime: { command: ['tokscale'], version: '4.24.0' },
+    pricingCache: { cachePath: join(directory, 'pricing-cache.json'), official: { ttlSeconds: 86400 } },
+  })
   const cache = {}
   const attempted = []
   let retry = false
@@ -133,7 +142,7 @@ test('retries the remaining clients after a source fails and publishes a complet
     attempted.push(client)
     if (client === 'workbuddy' && !retry) throw new Error('workbuddy timed out')
     const tokens = { input: 40, output: 2, cacheRead: 60, cacheWrite: 0, reasoning: 0 }
-    const models = [['test-model', { tokens, messages: 1, cost: 0 }]]
+    const models = [[client === 'codex' ? astra.model : 'test-model', { tokens, messages: 1, cost: 0 }]]
     const nativeCache = {
       enabledClients: [client], reportScope: { since: date, until: date },
       data: {
@@ -152,6 +161,9 @@ test('retries the remaining clients after a source fails and publishes a complet
   assert.deepEqual(attempted, HOURLY_CLIENTS.slice(3))
   assert.deepEqual(sample.contribution.clients.map(row => row.client), HOURLY_CLIENTS)
   assert.equal(sample.hourly.entries[0].messageCount, HOURLY_CLIENTS.length)
+  assert.equal(sample.contribution.pricingRows[0].model, astra.model)
+  assert.equal(sample.contribution.clients.find(row => row.client === 'codex').cost, .000424)
+  assert.equal(sample.hourly.entries[0].cost, .000424)
 })
 
 test('memory pressure defers new collection and cached report reads validate generation time', async () => {

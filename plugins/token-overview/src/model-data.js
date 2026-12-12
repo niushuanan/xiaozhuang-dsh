@@ -74,6 +74,10 @@ function modelVendor(model, provider) {
  * @returns {object} Dashboard with the updated daily series.
  */
 export function applyUsageDay(data, day) {
+  const prices = data.meta?.report?.pricingRows
+  for (const row of day.pricingRows ?? []) {
+    if (prices && !prices.some(existing => existing.model === row.model)) prices.push(row)
+  }
   let index = data.days.indexOf(day.date)
   if (index === -1) {
     index = data.days.findIndex(date => date > day.date)
@@ -115,10 +119,15 @@ export function applyUsageDay(data, day) {
   return { ...data }
 }
 
+/** Accept Astra6.3 and Astra 6.3 in both search fields without changing recorded model IDs. */
+export function normalizeModelQuery(query) {
+  return normalizeModelId(query.trim() || ' ').replace(/^astra-?(\d+(?:\.\d+)?)$/, '$1-astra')
+}
+
 /** Match the model catalogue without allocating any daily metric series. */
 export function matchingModels(catalog, { query = '', vendor = 'all', model = 'all' } = {}) {
   if (!query.trim() && vendor === 'all' && model === 'all') return catalog
-  const terms = normalizeModelId(query.trim() || ' ').split(/[\s/-]+/).filter(Boolean)
+  const terms = normalizeModelQuery(query).split(/[\s/-]+/).filter(Boolean)
   return catalog.filter(item => {
     const text = normalizeModelId([item.model, ...(item.aliases || []), item.vendor, item.provider, item.client].join(' '))
     return (!query.trim() || terms.every(term => text.includes(term)))

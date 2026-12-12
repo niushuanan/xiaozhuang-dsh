@@ -952,7 +952,8 @@ var TokenModels = (() => {
     groupModels: () => groupModels,
     matchingModels: () => matchingModels,
     normalizeDashboard: () => normalizeDashboard,
-    normalizeModelId: () => normalizeModelId
+    normalizeModelId: () => normalizeModelId,
+    normalizeModelQuery: () => normalizeModelQuery
   });
   var MODEL_METRICS = [
     "processedTokens",
@@ -1036,6 +1037,10 @@ var TokenModels = (() => {
     return VENDORS.find(([, pattern]) => pattern.test(model))?.[0] ?? PROVIDERS.find(([, pattern]) => pattern.test(provider.toLowerCase()))?.[0] ?? "\u5176\u4ED6\u5382\u5546";
   }
   function applyUsageDay(data, day) {
+    const prices = data.meta?.report?.pricingRows;
+    for (const row of day.pricingRows ?? []) {
+      if (prices && !prices.some((existing) => existing.model === row.model)) prices.push(row);
+    }
     let index = data.days.indexOf(day.date);
     if (index === -1) {
       index = data.days.findIndex((date) => date > day.date);
@@ -1084,9 +1089,12 @@ var TokenModels = (() => {
     }
     return { ...data };
   }
+  function normalizeModelQuery(query) {
+    return normalizeModelId(query.trim() || " ").replace(/^astra-?(\d+(?:\.\d+)?)$/, "$1-astra");
+  }
   function matchingModels(catalog, { query = "", vendor = "all", model = "all" } = {}) {
     if (!query.trim() && vendor === "all" && model === "all") return catalog;
-    const terms = normalizeModelId(query.trim() || " ").split(/[\s/-]+/).filter(Boolean);
+    const terms = normalizeModelQuery(query).split(/[\s/-]+/).filter(Boolean);
     return catalog.filter((item) => {
       const text = normalizeModelId([item.model, ...item.aliases || [], item.vendor, item.provider, item.client].join(" "));
       return (!query.trim() || terms.every((term) => text.includes(term))) && (vendor === "all" || item.vendor === vendor) && (model === "all" || item.model === model);
@@ -1810,7 +1818,7 @@ var TokenRanking = (() => {
     }
 
     function renderPickerOptions(kind) {
-      const query = kind === 'model' ? TokenModels.normalizeModelId(document.getElementById('modelOptionSearch').value.trim() || ' ') : '';
+      const query = kind === 'model' ? TokenModels.normalizeModelQuery(document.getElementById('modelOptionSearch').value) : '';
       const choices = pickerChoices[kind].filter(row => !query || row.value.toLowerCase().includes(query) || row.label.toLowerCase().includes(query));
       const check = '<svg class="picker-check" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8 3 3 6-6"/></svg>';
       document.getElementById(kind + 'Options').innerHTML = choices.length ? choices.map(row =>
@@ -2238,6 +2246,10 @@ var TokenRanking = (() => {
     function renderPricingTable() {
       const selected = new Set(DATA.modelCatalog.filter(item => state.client === 'all' || item.client === state.client).map(item => item.model));
       const pricing = (DATA?.meta?.report?.pricingRows || []).filter(row => selected.has(TokenModels.normalizeModelId(row.model)));
+      const listed = new Set(pricing.map(row => TokenModels.normalizeModelId(row.model)));
+      for (const model of selected) {
+        if (!listed.has(model)) pricing.push({ model, source: '单价待更新' });
+      }
       const sourceCell = (row) => {
         const detail = [row.fetchedAt ? `核验时间：${new Date(row.fetchedAt).toLocaleString('zh-CN')}` : '无已核验价格'];
         if (row.peakRates) detail.push(`高峰输入 / 缓存读 / 输出：$${row.peakRates.input} / $${row.peakRates.cacheRead} / $${row.peakRates.output}`);

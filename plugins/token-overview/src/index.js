@@ -15,7 +15,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pipeline } from 'node:stream/promises'
-import { prepareHourlyPricing } from './hourly-pricing.js'
+import { prepareHourlyPricing, withLivePrices } from './hourly-pricing.js'
 import { mergeForecastHistory, forecastClock, reportTimestamp } from './forecast-history.js'
 import { applyLiveObservation } from './forecast-live.js'
 import { FORECAST_MODEL } from './forecast-accuracy.js'
@@ -612,7 +612,9 @@ function liveContribution(datasets, sessions, runtime, date) {
     usage.messages++
     models.set(key, usage)
   }
-  return { date, clients: [...clients, ...models.values()] }
+  const usage = [...clients, ...models.values()]
+  const pricingRows = runtime.livePrices?.filter(row => usage.some(item => item.modelId === row.model))
+  return { date, clients: usage, ...(pricingRows?.length ? { pricingRows } : {}) }
 }
 
 export async function collectHourlySnapshot(directory, reportScript, runCommand, requestedRange, options = {}) {
@@ -973,7 +975,10 @@ export function createCollector(config = {}) {
       try {
         const date = forecastClock(started).date
         const signal = AbortSignal.timeout(LIVE_SCAN_TIMEOUT_MS)
-        if (liveRuntime?.directory !== directory) liveRuntime = { directory, data: await readJson(join(directory, 'runtime.json')) }
+        if (liveRuntime?.directory !== directory) {
+          const runtime = await readJson(join(directory, 'runtime.json'))
+          liveRuntime = { directory, data: await withLivePrices(runtime) }
+        }
         const hourlySnapshot = await collectHourlySnapshot(directory, script,
           (program, args, options) => runCommand(program, args, { ...options, signal, live: true }),
           { start: date, end: date }, { intraday: true, pricingRoot: join(root, 'intraday'), runtime: liveRuntime.data,

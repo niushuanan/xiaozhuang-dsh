@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { normalizeModelId, normalizeDashboard, filterDashboard } from '../src/model-data.js'
+import { MODEL_METRICS, normalizeModelId, normalizeDashboard, filterDashboard, applyUsageDay } from '../src/model-data.js'
 
 const data = {
   days: ['2026-10-19', '2026-10-20'], clients: ['codex', 'zcode', 'dsh'],
@@ -26,6 +26,28 @@ test('normalization unifies spelling and known namespaces while preserving model
   assert.notEqual(normalizeModelId('deepseek-flash'), normalizeModelId('DeepSeek-V4-Flash'))
   assert.notEqual(normalizeModelId('DeepSeek-V4-Flash'), normalizeModelId('DeepSeek-V4-Pro'))
   assert.notEqual(normalizeModelId('gpt-5.6-sol'), normalizeModelId('gpt-5.6-terra'))
+})
+
+test('Astra6.3 finds only the new version in live and historical usage', () => {
+  const dashboard = normalizeDashboard({
+    days: ['2026-12-11'], clients: ['codex'], dailyClients: {},
+    meta: { report: { pricingRows: [] } },
+    dailyTotals: Object.fromEntries(MODEL_METRICS.map(key => [key, [0]])),
+    modelCatalog: [{ label: 'old', client: 'codex', model: 'gpt-6.2-astra', vendor: 'OpenAI' }],
+    dailyModels: { old: { processedTokens: [500], calls: [5] } },
+  })
+  const price = { model: 'gpt-6.3-astra', status: 'matched', input: 8, output: 40 }
+  const live = applyUsageDay(dashboard, { date: '2026-12-12', pricingRows: [price], clients: [
+    { client: 'codex', modelId: 'gpt-6.2-astra', tokens: { input: 100 }, messages: 1 },
+    { client: 'codex', modelId: 'gpt-6.3-astra', tokens: { input: 10, cacheRead: 70, output: 20 }, messages: 2 },
+  ] })
+  assert.deepEqual(live.meta.report.pricingRows, [price])
+  for (const query of ['Astra6.3', 'Astra 6.3', 'gpt-6.3-astra']) {
+    const result = filterDashboard(live, { query, vendor: 'OpenAI' })
+    assert.deepEqual(result.modelCatalog.map(row => row.model), ['gpt-6.3-astra'])
+    assert.deepEqual(result.dailyTotals.processedTokens, [0, 100])
+    assert.deepEqual(result.dailyTotals.calls, [0, 2])
+  }
 })
 
 test('normalization merges within a platform and filtering recalculates totals without changing source data', () => {

@@ -16,6 +16,10 @@ Keep the canonical Skill at `~/.codex/skills/tokscale-token-report`; do not inst
 
 The repair invalidates only OpenAI cache entries created by the older parser and retains the verified bundled snapshot on refresh failure. The next normal report collection reprices both live and protected historical quantities using corrected prices. Do not edit source sessions, import history again, delete the history lock, or start a second scheduled collector. Prices remain current API-equivalent estimates, not invoices.
 
+### GPT-6.3 Astra
+
+The hourly report picks up `gpt-6.3-astra` from the OpenAI pricing table. If the shared collector still has the pre-release table bundled, apply `patch -p1 -d ~/.codex/skills/tokscale-token-report < plugins/token-overview/support/astra-6.3-pricing.patch` after the column repair. This adds the dated OpenAI rate for offline use and fills a missing price in an older cache without changing the dates of other models. Filter the detailed report by `Astra6.3` to check the model and price source.
+
 ## Recent and streaming DSH session scans
 
 After applying the session-generations patch, apply the following patch to the same canonical Skill. The intraday scan skips sessions last written before the requested Shanghai date. It reads usage from changed session files and reuses the current day's usage for unchanged files. The full scan reads all sessions and processes one decoded frame at a time.
